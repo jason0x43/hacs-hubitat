@@ -4,7 +4,6 @@ import pytest
 
 from custom_components.hubitat.error import DeviceError
 from custom_components.hubitat.helpers import (
-    are_config_entries_loaded,
     get_device_entry_by_device_id,
     get_hub,
     get_hub_for_device,
@@ -75,7 +74,6 @@ def test_helpers_find_devices_and_hubs(has_child_devices: bool) -> None:
             )
         else:
             registry.async_get.assert_called_once_with("device")
-        assert are_config_entries_loaded(hass, "device") is False
 
         registry.async_get.return_value = None
         with pytest.raises(DeviceError):

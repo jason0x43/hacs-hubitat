@@ -1,6 +1,5 @@
 from typing import cast
 
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry
 from homeassistant.helpers.device_registry import DeviceEntry
@@ -10,16 +9,6 @@ from .hub import Hub, get_domain_data
 
 # Home Assistant 2026.11 added child devices, which device lookups must exclude.
 HAS_CHILD_DEVICES = hasattr(device_registry, "ChildDeviceEntry")
-
-
-def are_config_entries_loaded(hass: HomeAssistant, device_id: str) -> bool:
-    """Return true if all of a device's config entries are loaded"""
-    device = get_device_entry_by_device_id(hass, device_id)
-    for entry_id in device.config_entries:
-        entry = hass.config_entries.async_get_entry(entry_id)
-        if not entry or entry.state != ConfigEntryState.LOADED:
-            return False
-    return True
 
 
 def get_device_entry_by_device_id(hass: HomeAssistant, device_id: str) -> DeviceEntry:
