@@ -114,7 +114,7 @@ class HubitatConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Hubitat."""
 
     VERSION: int = 2
-    MINOR_VERSION: int = 3
+    MINOR_VERSION: int = 4
 
     hub: HubitatHub | None = None
 

@@ -179,6 +179,7 @@ async def test_async_migrate_entry_v1_to_v2() -> None:
         CONF_ACCESS_TOKEN: "abcd1234efgh5678",
         H_CONF_APP_ID: "123",
     }
+    mock_entry.options = {}
 
     # Create a mock hass
     mock_hass = Mock()
@@ -202,7 +203,7 @@ async def test_async_migrate_entry_v1_to_v2() -> None:
 
     # Check version was updated
     assert call_args.kwargs["version"] == 2
-    assert call_args.kwargs["minor_version"] == 3
+    assert call_args.kwargs["minor_version"] == 4
     assert new_data[H_CONF_LEGACY_LIGHT_NAME_HEURISTIC] is True
     assert new_data[H_CONF_WEBHOOK_ID]
 
@@ -222,6 +223,7 @@ async def test_async_migrate_entry_no_token() -> None:
         H_CONF_APP_ID: "123",
         # No access token
     }
+    mock_entry.options = {}
 
     mock_hass = Mock()
     mock_hass.config_entries = Mock()
@@ -242,6 +244,7 @@ async def test_async_migrate_entry_preserves_existing_unique_id() -> None:
     mock_entry.version = 2
     mock_entry.minor_version = 1
     mock_entry.data = {CONF_ACCESS_TOKEN: "token"}
+    mock_entry.options = {}
     mock_hass = Mock()
     mock_hass.config_entries.async_update_entry = Mock()
 
@@ -390,29 +393,107 @@ async def test_migration_enables_webhook_unless_server_was_customized(
     assert await async_migrate_entry(mock_hass, mock_entry) is True
 
     kwargs = mock_hass.config_entries.async_update_entry.call_args.kwargs
-    assert kwargs["minor_version"] == 3
+    assert kwargs["minor_version"] == 4
     assert len(kwargs["data"][H_CONF_WEBHOOK_ID]) == 64
     assert kwargs["data"][H_CONF_USE_EVENT_SERVER] is use_event_server
+    # A legacy server URL stays where the event server reads it
+    assert kwargs["options"] == options
 
 
 @pytest.mark.asyncio
 async def test_migration_keeps_existing_webhook_id() -> None:
-    """Already-migrated entries are left alone."""
+    """Entries that already have a webhook keep it."""
     from custom_components.hubitat import async_migrate_entry
 
-    mock_entry = Mock()
-    mock_entry.version = 2
-    mock_entry.minor_version = 3
-    mock_entry.data = {
+    data = {
         CONF_ACCESS_TOKEN: "token",
         H_CONF_WEBHOOK_ID: "hook-id",
         H_CONF_USE_EVENT_SERVER: False,
     }
+    mock_entry = Mock()
+    mock_entry.version = 2
+    mock_entry.minor_version = 3
+    mock_entry.data = data
     mock_entry.options = {}
     mock_hass = Mock()
 
     assert await async_migrate_entry(mock_hass, mock_entry) is True
+    kwargs = mock_hass.config_entries.async_update_entry.call_args.kwargs
+    assert kwargs["minor_version"] == 4
+    assert kwargs["data"] == data
+    assert kwargs["options"] == {}
+
+
+@pytest.mark.asyncio
+async def test_migration_leaves_current_entries_alone() -> None:
+    from custom_components.hubitat import async_migrate_entry
+
+    mock_entry = Mock()
+    mock_entry.version = 2
+    mock_entry.minor_version = 4
+    mock_entry.data = {CONF_ACCESS_TOKEN: "token", H_CONF_WEBHOOK_ID: "hook-id"}
+    mock_entry.options = {"server_url": "http://10.0.0.2:8123"}
+    mock_hass = Mock()
+
+    assert await async_migrate_entry(mock_hass, mock_entry) is True
     mock_hass.config_entries.async_update_entry.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("data", "options", "expected_data", "expected_options"),
+    [
+        # Webhook base URL saved by a pre-release 0.12 options flow
+        (
+            {H_CONF_USE_EVENT_SERVER: False},
+            {"server_url": "http://10.0.0.2:8123", H_CONF_USE_EVENT_SERVER: False},
+            {H_CONF_USE_EVENT_SERVER: False},
+            {"event_url": "http://10.0.0.2:8123", H_CONF_USE_EVENT_SERVER: False},
+        ),
+        # Webhook base URL saved by a pre-release 0.12 config flow
+        (
+            {"server_url": "http://10.0.0.2:8123", H_CONF_USE_EVENT_SERVER: False},
+            {},
+            {"event_url": "http://10.0.0.2:8123", H_CONF_USE_EVENT_SERVER: False},
+            {},
+        ),
+        # Legacy event server URLs stay put
+        (
+            {H_CONF_USE_EVENT_SERVER: False},
+            {"server_url": "http://10.0.0.2:12345", H_CONF_USE_EVENT_SERVER: True},
+            {H_CONF_USE_EVENT_SERVER: False},
+            {"server_url": "http://10.0.0.2:12345", H_CONF_USE_EVENT_SERVER: True},
+        ),
+        # An event_url that's already set wins
+        (
+            {H_CONF_USE_EVENT_SERVER: False},
+            {"server_url": "http://10.0.0.2:12345", "event_url": "http://ha:8123"},
+            {H_CONF_USE_EVENT_SERVER: False},
+            {"server_url": "http://10.0.0.2:12345", "event_url": "http://ha:8123"},
+        ),
+    ],
+)
+async def test_migration_moves_webhook_base_url_to_event_url(
+    data: dict[str, Any],
+    options: dict[str, Any],
+    expected_data: dict[str, Any],
+    expected_options: dict[str, Any],
+) -> None:
+    from custom_components.hubitat import async_migrate_entry
+
+    base = {CONF_ACCESS_TOKEN: "token", H_CONF_WEBHOOK_ID: "hook-id"}
+    mock_entry = Mock()
+    mock_entry.version = 2
+    mock_entry.minor_version = 3
+    mock_entry.data = {**base, **data}
+    mock_entry.options = options
+    mock_hass = Mock()
+
+    assert await async_migrate_entry(mock_hass, mock_entry) is True
+    kwargs = mock_hass.config_entries.async_update_entry.call_args.kwargs
+    assert kwargs["minor_version"] == 4
+    assert kwargs["data"] == {**base, **expected_data}
+    assert kwargs["options"] == expected_options
 
 
 CLOUD_HOST = "https://cloud.hubitat.com/api/abc-123/apps/123"
