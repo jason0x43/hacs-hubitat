@@ -53,6 +53,10 @@ Once HACS has been installed and shows up in the sidebar, open it and go to Inte
 
 Clone this repository and copy the `custom_components/hubitat` folder into your `<config>/custom_components/` directory (so you end up with `<config>/custom_components/hubitat`).
 
+### Home Assistant version support
+
+Each release of this integration supports Home Assistant versions from about the last year (the current monthly release and roughly 12 before it). New releases may require a newer version of Home Assistant, so keep Home Assistant reasonably up to date to keep receiving updates. The minimum version a release supports is listed in its `hacs.json`, and HACS won’t offer a release that requires a newer version than the one you’re running.
+
 ## Setup
 
 The basic setup process is:

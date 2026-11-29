@@ -10,6 +10,18 @@ This is a Home Assistant integration for Hubitat hubs that allows Hubitat device
 - Test integration with local Home Assistant: `./home_assistant start`
 - Always run code quality checks (`uv run poe check`) after making updates, and fix any issues
 
+## Home Assistant Version Support
+
+- Support Home Assistant releases from about the last year (12 monthly
+  releases back from the current one)
+- When code needs a newer Home Assistant API, raise the minimum if the new
+  minimum is still within that window; otherwise, use a compatibility
+  fallback, such as checking with `hasattr` whether the API exists
+- Keep the minimum in sync in `pyproject.toml` (`homeassistant>=`), `uv.lock`,
+  and `hacs.json` (`homeassistant`)
+- When raising the minimum, remove compatibility fallbacks that only exist for
+  versions below it
+
 ## Device Capability Mapping
 
 - Devices are mapped to HA platforms based on Hubitat capabilities
