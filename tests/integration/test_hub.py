@@ -10,7 +10,9 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.hubitat.const import (
     DOMAIN,
+    H_CONF_EVENT_URL,
     H_CONF_HUBITAT_EVENT,
+    H_CONF_SERVER_URL,
     H_CONF_SYNC_DEVICES,
     H_CONF_USE_EVENT_SERVER,
     H_CONF_WEBHOOK_ID,
@@ -271,6 +273,47 @@ async def test_legacy_event_server_ignores_internal_url_changes(
 
         assert len(fake_hubitat.post_urls) == post_count
         assert fake_hubitat.post_urls[-1] == server_url
+    finally:
+        await _unload_entry(hass, entry)
+
+
+async def test_webhook_uses_event_url_and_ignores_server_url(
+    hass, fake_hubitat: FakeHubitat
+) -> None:
+    """The webhook only uses the Event URL; the server URL is the legacy server's."""
+    hass.config.internal_url = "http://192.168.1.10:8123"
+    entry = await _setup_entry(
+        hass,
+        fake_hubitat,
+        options={
+            H_CONF_USE_EVENT_SERVER: False,
+            H_CONF_EVENT_URL: "http://10.0.0.5:8123",
+            H_CONF_SERVER_URL: "http://10.0.0.5:12345",
+        },
+    )
+    try:
+        webhook_id = entry.data[H_CONF_WEBHOOK_ID]
+        assert fake_hubitat.post_urls[-1] == (
+            f"http://10.0.0.5:8123/api/webhook/{webhook_id}"
+        )
+    finally:
+        await _unload_entry(hass, entry)
+
+
+async def test_legacy_event_server_uses_server_url_and_ignores_event_url(
+    hass, fake_hubitat: FakeHubitat
+) -> None:
+    entry = await _setup_entry(
+        hass,
+        fake_hubitat,
+        options={
+            H_CONF_USE_EVENT_SERVER: True,
+            H_CONF_EVENT_URL: "http://10.0.0.5:8123",
+            H_CONF_SERVER_URL: "http://10.0.0.5:12345",
+        },
+    )
+    try:
+        assert fake_hubitat.post_urls[-1] == "http://10.0.0.5:12345"
     finally:
         await _unload_entry(hass, entry)
 

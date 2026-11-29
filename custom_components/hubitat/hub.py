@@ -46,6 +46,7 @@ from .const import (
     ATTR_HUB,
     DOMAIN,
     H_CONF_APP_ID,
+    H_CONF_EVENT_URL,
     H_CONF_HUB_ID,
     H_CONF_HUBITAT_EVENT,
     H_CONF_SERVER_PORT,
@@ -733,7 +734,7 @@ class Hub(HasId):
         if CONF_ACCESS_TOKEN not in entry.data:
             raise ValueError("Missing access token in config entry")
 
-        url = get_event_base_url(entry)
+        url = get_event_server_url(entry)
         port = cast(
             int | None,
             entry.options.get(H_CONF_SERVER_PORT, entry.data.get(H_CONF_SERVER_PORT)),
@@ -888,7 +889,7 @@ class Hub(HasId):
         if CONF_ACCESS_TOKEN not in entry.data:
             raise ValueError("Missing access token in config entry")
 
-        url = get_event_base_url(entry)
+        url = get_event_server_url(entry)
         port = cast(
             int | None,
             entry.options.get(H_CONF_SERVER_PORT, entry.data.get(H_CONF_SERVER_PORT)),
@@ -1141,7 +1142,7 @@ class Hub(HasId):
             await hub.set_port(port)
             _LOGGER.debug("Set event server port to %s", port)
 
-        url = get_event_base_url(config_entry)
+        url = get_event_server_url(config_entry)
         if url != hub.event_url:
             await hub.set_event_url(url)
             _LOGGER.debug("Set event server URL to %s", url)
@@ -1240,7 +1241,21 @@ class Hub(HasId):
 
 
 def get_event_base_url(entry: ConfigEntry) -> str | None:
-    """Return the user-configured URL the hub should use to reach HA.
+    """Return the user-configured base URL the hub should use to reach HA.
+
+    This is stored separately from the legacy event server URL. Older versions of
+    the integration only know the server URL and pass it to Maker API as-is, so
+    keeping the webhook base URL out of it lets them work after a downgrade.
+    """
+    url = cast(
+        str | None,
+        entry.options.get(H_CONF_EVENT_URL, entry.data.get(H_CONF_EVENT_URL)),
+    )
+    return url or None
+
+
+def get_event_server_url(entry: ConfigEntry) -> str | None:
+    """Return the user-configured URL for the legacy event server.
 
     Previous versions of the integration may have saved "" to mean "no URL", so
     that's normalized to None.

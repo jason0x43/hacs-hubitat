@@ -123,6 +123,7 @@ async def test_options_update_finishes_from_the_first_form() -> None:
         H_CONF_APP_ID: "",
         CONF_ACCESS_TOKEN: "new-token",
         H_CONF_SERVER_PORT: None,
+        "event_url": None,
         "server_url": None,
         "server_ssl_cert": None,
         "server_ssl_key": None,
@@ -152,6 +153,7 @@ async def test_options_update_finishes_from_the_first_form() -> None:
         data={
             CONF_HOST: "hub.local",
             H_CONF_SERVER_PORT: None,
+            "event_url": None,
             "server_url": None,
             H_CONF_USE_EVENT_SERVER: False,
             "server_ssl_cert": None,
@@ -507,13 +509,15 @@ def test_config_schema_groups_event_server_fields_in_collapsed_section() -> None
     assert event_server.options["collapsed"] is True
     assert {key.schema for key in event_server.schema.schema} == {
         H_CONF_USE_EVENT_SERVER,
+        "server_url",
         H_CONF_SERVER_PORT,
         "server_ssl_cert",
         "server_ssl_key",
     }
     top_level = {key.schema for key in CONFIG_SCHEMA.schema}
     assert H_CONF_SERVER_PORT not in top_level
-    assert "server_url" in top_level
+    assert "server_url" not in top_level
+    assert "event_url" in top_level
 
     data = CONFIG_SCHEMA(
         {CONF_HOST: "hub.local", H_CONF_APP_ID: "123", CONF_ACCESS_TOKEN: "token"}

@@ -5,7 +5,7 @@ import pytest
 
 from custom_components.hubitat import hub as hub_module
 from custom_components.hubitat.const import (
-    H_CONF_SERVER_URL,
+    H_CONF_EVENT_URL,
     H_CONF_USE_EVENT_SERVER,
     H_CONF_WEBHOOK_ID,
 )
@@ -76,10 +76,10 @@ def test_uses_event_server() -> None:
     ("host", "options", "local_only"),
     [
         ("10.0.1.2", {}, True),
-        ("10.0.1.2", {H_CONF_SERVER_URL: ""}, True),
+        ("10.0.1.2", {H_CONF_EVENT_URL: ""}, True),
         (CLOUD_HOST, {}, False),
         # A configured event URL may be on another network
-        ("10.0.1.2", {H_CONF_SERVER_URL: "https://ha.example.com"}, False),
+        ("10.0.1.2", {H_CONF_EVENT_URL: "https://ha.example.com"}, False),
     ],
 )
 def test_register_webhook(host: str, options: dict[str, Any], local_only: bool) -> None:
@@ -142,7 +142,7 @@ async def test_webhook_rejects_invalid_events(request_: Mock) -> None:
 @pytest.mark.asyncio
 async def test_update_event_url_sets_webhook_url() -> None:
     hub, hubitat_hub = _create_hub(
-        _entry(options={H_CONF_SERVER_URL: "http://10.0.0.5:8123"})
+        _entry(options={H_CONF_EVENT_URL: "http://10.0.0.5:8123"})
     )
     with patch.object(
         hub_module, "async_get_event_url", AsyncMock(return_value="http://url")
@@ -422,7 +422,7 @@ def test_register_webhook_replaces_stale_registration() -> None:
     ("data", "options", "expected"),
     [
         ({"host": CLOUD_HOST}, {}, True),
-        ({"host": CLOUD_HOST}, {H_CONF_SERVER_URL: "https://ha.example.com"}, False),
+        ({"host": CLOUD_HOST}, {H_CONF_EVENT_URL: "https://ha.example.com"}, False),
         ({"host": CLOUD_HOST, H_CONF_USE_EVENT_SERVER: True}, {}, False),
         ({}, {}, False),
     ],

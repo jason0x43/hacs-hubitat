@@ -16,7 +16,7 @@
                     "access_token": "Jeton d'accès 'Maker API' d'Hubitat",
                     "app_id": "Maker API app ID",
                     "host": "L'adresse du Hub",
-                    "server_url": "URL du serveur d'événements (facultatif)",
+                    "event_url": "URL d'événements (facultatif)",
                     "temperature_unit": "Unités de température (optionnel)",
                     "sync_devices": "Synchroniser les appareils",
                     "sync_areas": "Synchroniser les pièces"
@@ -31,6 +31,7 @@
                 "sections": {
                     "legacy_event_server": {
                         "data": {
+                            "server_url": "URL du serveur d'événements (facultatif)",
                             "server_port": "Port du serveur d'événements (facultatif)",
                             "server_ssl_cert": "Certificat SSL du serveur d'événements (facultatif)",
                             "server_ssl_key": "Clé privée SSL du serveur d'événements (facultatif)"
@@ -77,7 +78,7 @@
                     "host": "L'adresse du Hub",
                     "app_id": "Maker API app ID",
                     "access_token": "'Maker API' jeton d'accès",
-                    "server_url": "URL du serveur d'événements (facultatif)",
+                    "event_url": "URL d'événements (facultatif)",
                     "temperature_unit": "Unités de température (optionnel)",
                     "sync_devices": "Synchroniser les appareils",
                     "sync_areas": "Synchroniser les pièces"
@@ -92,6 +93,7 @@
                 "sections": {
                     "legacy_event_server": {
                         "data": {
+                            "server_url": "URL du serveur d'événements (facultatif)",
                             "server_port": "Port du serveur d'événements (facultatif)",
                             "server_ssl_cert": "Certificat SSL du serveur d'événements (facultatif)",
                             "server_ssl_key": "Clé privée SSL du serveur d'événements (facultatif)"

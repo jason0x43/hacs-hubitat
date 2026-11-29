@@ -17,7 +17,7 @@
                     "access_token": "Token de acesso da API Maker",
                     "app_id": "ID do aplicativo da API Maker",
                     "host": "Endereço do hub",
-                    "server_url": "URL do servidor de eventos (opcional)",
+                    "event_url": "URL de eventos (opcional)",
                     "temperature_unit": "Unidades de temperatura (opcional)",
                     "sync_devices": "Sincronizar dispositivos",
                     "sync_areas": "Sincronizar cômodos"
@@ -32,6 +32,7 @@
                 "sections": {
                     "legacy_event_server": {
                         "data": {
+                            "server_url": "URL do servidor de eventos (opcional)",
                             "server_port": "Porta do servidor de eventos (opcional)",
                             "server_ssl_cert": "Certificado SSL do servidor de eventos (opcional)",
                             "server_ssl_key": "Chave privada SSL do servidor de eventos (opcional)"
@@ -79,7 +80,7 @@
                     "host": "Endereço do Hub",
                     "app_id": "ID do aplicativo da API Maker",
                     "access_token": "Token de acesso da API Maker",
-                    "server_url": "URL do servidor de eventos (opcional)",
+                    "event_url": "URL de eventos (opcional)",
                     "temperature_unit": "Unidades de temperatura (opcional)",
                     "sync_devices": "Sincronizar dispositivos",
                     "sync_areas": "Sincronizar cômodos"
@@ -94,6 +95,7 @@
                 "sections": {
                     "legacy_event_server": {
                         "data": {
+                            "server_url": "URL do servidor de eventos (opcional)",
                             "server_port": "Porta do servidor de eventos (opcional)",
                             "server_ssl_cert": "Certificado SSL do servidor de eventos (opcional)",
                             "server_ssl_key": "Chave privada SSL do servidor de eventos (opcional)"
