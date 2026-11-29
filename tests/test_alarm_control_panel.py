@@ -1,9 +1,10 @@
-from typing import Literal
+from typing import Literal, cast
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
 from custom_components.hubitat.alarm_control_panel import (
+    HubitatHsmAlarmPanel,
     HubitatSecurityKeypad,
     async_setup_entry,
     is_security_keypad,
@@ -14,7 +15,8 @@ from custom_components.hubitat.hubitatmaker import (
     DeviceCommand,
     DeviceState,
 )
-from custom_components.hubitat.hubitatmaker.types import Attribute
+from custom_components.hubitat.hubitatmaker.const import HsmCommand
+from custom_components.hubitat.hubitatmaker.types import Attribute, AttributeData
 from homeassistant.components.alarm_control_panel.const import (
     AlarmControlPanelEntityFeature,
     AlarmControlPanelState,
@@ -80,6 +82,8 @@ async def test_keypad_state_and_commands() -> None:
     await keypad.async_alarm_disarm()
     await keypad.async_alarm_arm_away()
     await keypad.async_alarm_arm_home()
+    await keypad.async_alarm_arm_night()
+    hub.send_command.assert_awaited_with("keypad", DeviceCommand.ARM_NIGHT, None)
     await keypad.async_alarm_trigger()
     await keypad.set_entry_delay(5)
     await keypad.set_exit_delay(10)
@@ -88,7 +92,7 @@ async def test_keypad_state_and_commands() -> None:
     await keypad.set_code(3, "5678", None)
     await keypad.set_code_length(6)
 
-    assert hub.send_command.await_count == 10
+    assert hub.send_command.await_count == 11
 
 
 def test_keypad_detection_and_setup() -> None:
@@ -98,8 +102,122 @@ def test_keypad_detection_and_setup() -> None:
 
 @pytest.mark.asyncio
 async def test_keypad_setup_entry() -> None:
-    with patch(
-        "custom_components.hubitat.alarm_control_panel.create_and_add_entities"
-    ) as create:
-        await async_setup_entry(Mock(), Mock(), Mock())
+    hub = Mock(hsm_supported=False, add_entities=Mock())
+    add_entities = Mock()
+    with (
+        patch(
+            "custom_components.hubitat.alarm_control_panel.create_and_add_entities"
+        ) as create,
+        patch(
+            "custom_components.hubitat.alarm_control_panel.get_hub", return_value=hub
+        ),
+    ):
+        await async_setup_entry(Mock(), Mock(entry_id="entry"), add_entities)
     create.assert_called_once()
+    hub.add_entities.assert_not_called()
+    add_entities.assert_not_called()
+
+
+def create_hsm_panel(
+    status: str | None, alert: str = ""
+) -> tuple[HubitatHsmAlarmPanel, Mock]:
+    hub = Mock(id="hub", set_hsm=AsyncMock(), hsm_supported=True)
+    hub.device = Mock(
+        id="hub",
+        name="Hub",
+        label="Hub",
+        attributes={
+            DeviceAttribute.HSM_STATUS: Attribute(
+                cast(
+                    AttributeData,
+                    {
+                        "name": DeviceAttribute.HSM_STATUS,
+                        "currentValue": status,
+                        "dataType": "ENUM",
+                        "unit": None,
+                    },
+                )
+            ),
+            DeviceAttribute.HSM_ALERT: attr(DeviceAttribute.HSM_ALERT, alert),
+        },
+    )
+    return HubitatHsmAlarmPanel(hub=hub, device=hub.device), hub
+
+
+@pytest.mark.parametrize(
+    ("status", "alert", "expected"),
+    [
+        ("armedAway", "", AlarmControlPanelState.ARMED_AWAY),
+        ("armedHome", "", AlarmControlPanelState.ARMED_HOME),
+        ("armedNight", "", AlarmControlPanelState.ARMED_NIGHT),
+        ("armingAway", "", AlarmControlPanelState.ARMING),
+        ("armingHome", "", AlarmControlPanelState.ARMING),
+        ("armingNight", "", AlarmControlPanelState.ARMING),
+        ("disarmed", "", AlarmControlPanelState.DISARMED),
+        ("allDisarmed", "", AlarmControlPanelState.DISARMED),
+        ("armedAway", "intrusion", AlarmControlPanelState.TRIGGERED),
+        ("armedHome", "intrusion-home", AlarmControlPanelState.TRIGGERED),
+        ("armedNight", "intrusion-night", AlarmControlPanelState.TRIGGERED),
+        ("armedAway", "smoke", AlarmControlPanelState.ARMED_AWAY),
+        ("disarmed", "arming", AlarmControlPanelState.DISARMED),
+        ("armAway", "", None),
+        (None, "", None),
+    ],
+)
+def test_hsm_panel_state(
+    status: str | None, alert: str, expected: AlarmControlPanelState | None
+) -> None:
+    panel, _ = create_hsm_panel(status, alert)
+    assert panel.alarm_state == expected
+    assert panel.extra_state_attributes == {
+        "hsm_status": status,
+        "hsm_alert": alert or None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_hsm_panel_commands() -> None:
+    panel, hub = create_hsm_panel("disarmed")
+    assert panel.name == "Hub HSM"
+    assert panel.unique_id is not None
+    assert panel.unique_id.endswith("::alarm_control_panel::hsm")
+    assert panel.code_format is None
+    assert panel.code_arm_required is False
+    assert panel.supported_features == (
+        AlarmControlPanelEntityFeature.ARM_AWAY
+        | AlarmControlPanelEntityFeature.ARM_HOME
+        | AlarmControlPanelEntityFeature.ARM_NIGHT
+    )
+    assert panel.device_attrs == (
+        DeviceAttribute.HSM_STATUS,
+        DeviceAttribute.HSM_ALERT,
+    )
+
+    await panel.async_alarm_arm_away()
+    await panel.async_alarm_arm_home()
+    await panel.async_alarm_arm_night()
+    await panel.async_alarm_disarm()
+    assert [c.args[0] for c in hub.set_hsm.await_args_list] == [
+        HsmCommand.ARM_AWAY,
+        HsmCommand.ARM_HOME,
+        HsmCommand.ARM_NIGHT,
+        HsmCommand.DISARM,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_hsm_panel_setup_entry() -> None:
+    _, hub = create_hsm_panel("disarmed")
+    hub.add_entities = Mock()
+    add_entities = Mock()
+    with (
+        patch("custom_components.hubitat.alarm_control_panel.create_and_add_entities"),
+        patch(
+            "custom_components.hubitat.alarm_control_panel.get_hub", return_value=hub
+        ),
+    ):
+        await async_setup_entry(Mock(), Mock(entry_id="entry"), add_entities)
+    hub.add_entities.assert_called_once()
+    add_entities.assert_called_once()
+    (entities,) = add_entities.call_args.args
+    assert isinstance(entities[0], HubitatHsmAlarmPanel)

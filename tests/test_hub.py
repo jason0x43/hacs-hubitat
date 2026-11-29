@@ -260,3 +260,38 @@ def test_set_connected_does_not_notify_when_state_is_unchanged():
     hub.set_connected(True)
 
     hass.add_job.assert_not_called()
+
+
+def test_hsm_events_update_hub_device_and_notify_listeners():
+    """HSM status and alert events should reach the hub device and its entities."""
+    hub, _hass, _entry = _create_hub()
+    hub.device = Device(
+        {
+            "id": "hub",
+            "name": "Hub",
+            "label": "Hub",
+            "attributes": [
+                {"name": "hsm_status", "currentValue": "disarmed", "dataType": "ENUM"},
+                {"name": "hsm_alert", "currentValue": "", "dataType": "STRING"},
+            ],
+            "capabilities": [],
+            "commands": [],
+        }
+    )
+    listener = Mock()
+    hub._hub_device_listeners.append(listener)
+
+    hubitat_hub = cast(Mock, hub._hub)
+    hubitat_hub.hsm_status = "armedAway"
+    hubitat_hub.hsm_alert = "intrusion"
+    event = Event({"name": "hsmAlert", "value": "intrusion", "deviceId": None})
+    hub._handle_hsm_event(event)
+
+    attrs = hub.device.attributes
+    assert attrs[DeviceAttribute.HSM_STATUS].value == "armedAway"
+    assert attrs[DeviceAttribute.HSM_ALERT].value == "intrusion"
+    listener.assert_called_once_with(event)
+
+    hubitat_hub.hsm_alert = None
+    hub._handle_hsm_event(event)
+    assert attrs[DeviceAttribute.HSM_ALERT].value == ""

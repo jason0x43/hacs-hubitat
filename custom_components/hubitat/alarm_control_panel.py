@@ -1,53 +1,34 @@
-"""Support for Hubitat security keypads."""
+"""Support for Hubitat security keypads and Hubitat Safety Monitor."""
 
 from logging import getLogger
-from typing import TYPE_CHECKING, Any, Unpack, cast, override
+from typing import TYPE_CHECKING, Any, Unpack, override
 
 from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelEntity,
 )
 from homeassistant.components.alarm_control_panel.const import (
     AlarmControlPanelEntityFeature,
+    AlarmControlPanelState,
     CodeFormat,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.typing import StateType
 
 from .const import HassStateAttribute
 from .device import HubitatEntity, HubitatEntityArgs
 from .entities import create_and_add_entities
+from .hub import get_hub
 from .hubitatmaker.const import (
     DeviceAttribute,
     DeviceCapability,
     DeviceCommand,
     DeviceState,
+    HsmAlert,
+    HsmCommand,
+    HsmStatus,
 )
 from .hubitatmaker.types import Device
-
-try:
-    from homeassistant.components.alarm_control_panel.const import (
-        AlarmControlPanelState,
-    )
-except ImportError:
-    # TODO: Remove this code by 2025.11
-
-    from enum import StrEnum
-
-    from homeassistant.const import (
-        STATE_ALARM_ARMED_AWAY,  # type: ignore[attr-defined]
-        STATE_ALARM_ARMED_HOME,  # type: ignore[attr-defined]
-        STATE_ALARM_ARMED_NIGHT,  # type: ignore[attr-defined]
-        STATE_ALARM_DISARMED,  # type: ignore[attr-defined]
-    )
-
-    class AlarmControlPanelState(StrEnum):  # type: ignore[no-redef]
-        ARMED_AWAY = cast(str, STATE_ALARM_ARMED_AWAY)
-        ARMED_HOME = cast(str, STATE_ALARM_ARMED_HOME)
-        ARMED_NIGHT = cast(str, STATE_ALARM_ARMED_NIGHT)
-        DISARMED = cast(str, STATE_ALARM_DISARMED)
-
 
 _LOGGER = getLogger(__name__)
 
@@ -99,11 +80,6 @@ class HubitatSecurityKeypad(AlarmControlPanelEntity, HubitatEntity):
         self._attr_changed_by: str | None = self._get_changed_by()
         self._attr_code_format: CodeFormat | None = self._get_code_format()
         self._attr_alarm_state: AlarmControlPanelState | None = self._get_alarm_state()
-
-        # TODO: remove this code by 2025.11; state will be handled by
-        # _attr_alarm_state
-        # see https://github.com/home-assistant/architecture/discussions/1140
-        self._attr_state: StateType = self._get_alarm_state()
 
     def _get_changed_by(self) -> str | None:
         """Last change triggered by."""
@@ -183,6 +159,12 @@ class HubitatSecurityKeypad(AlarmControlPanelEntity, HubitatEntity):
         await self.send_command(DeviceCommand.ARM_HOME)
 
     @override
+    async def async_alarm_arm_night(self, code: str | None = None) -> None:
+        """Send arm night command."""
+        _LOGGER.debug("Setting armed to 'Night' for %s", self.name)
+        await self.send_command(DeviceCommand.ARM_NIGHT)
+
+    @override
     async def async_alarm_trigger(self, code: str | None = None) -> None:
         """Send alarm trigger command."""
         _LOGGER.debug("Triggering alarm %s", self._device.label)
@@ -214,6 +196,92 @@ class HubitatSecurityKeypad(AlarmControlPanelEntity, HubitatEntity):
         await self.send_command(DeviceCommand.SET_CODE_LENGTH, length)
 
 
+_HSM_STATES: dict[str, AlarmControlPanelState] = {
+    HsmStatus.ARMED_AWAY: AlarmControlPanelState.ARMED_AWAY,
+    HsmStatus.ARMED_HOME: AlarmControlPanelState.ARMED_HOME,
+    HsmStatus.ARMED_NIGHT: AlarmControlPanelState.ARMED_NIGHT,
+    HsmStatus.ARMING_AWAY: AlarmControlPanelState.ARMING,
+    HsmStatus.ARMING_HOME: AlarmControlPanelState.ARMING,
+    HsmStatus.ARMING_NIGHT: AlarmControlPanelState.ARMING,
+    HsmStatus.DISARMED: AlarmControlPanelState.DISARMED,
+    HsmStatus.ALL_DISARMED: AlarmControlPanelState.DISARMED,
+}
+
+_HSM_INTRUSION_ALERTS = (
+    HsmAlert.INTRUSION,
+    HsmAlert.INTRUSION_HOME,
+    HsmAlert.INTRUSION_NIGHT,
+)
+
+
+class HubitatHsmAlarmPanel(AlarmControlPanelEntity, HubitatEntity):
+    """An alarm control panel for a hub's Hubitat Safety Monitor."""
+
+    def __init__(self, **kwargs: Unpack[HubitatEntityArgs]):
+        """Initialize an HSM alarm control panel."""
+        HubitatEntity.__init__(self, **kwargs)
+        AlarmControlPanelEntity.__init__(self)
+        self._attr_name: str | None = f"{super().name} HSM"
+        self._attr_unique_id: str | None = (
+            f"{super().unique_id}::alarm_control_panel::hsm"
+        )
+        self._attr_code_arm_required: bool = False
+        self._attr_code_format: CodeFormat | None = None
+        self._attr_supported_features: AlarmControlPanelEntityFeature = (
+            AlarmControlPanelEntityFeature.ARM_AWAY
+            | AlarmControlPanelEntityFeature.ARM_HOME
+            | AlarmControlPanelEntityFeature.ARM_NIGHT
+        )
+        self.load_state()
+
+    @override
+    def load_state(self):
+        status = self.get_str_attr(DeviceAttribute.HSM_STATUS)
+        alert = self.get_str_attr(DeviceAttribute.HSM_ALERT) or None
+        self._attr_extra_state_attributes: dict[str, Any] = {
+            HassStateAttribute.HSM_STATUS: status,
+            HassStateAttribute.HSM_ALERT: alert,
+        }
+        if alert in _HSM_INTRUSION_ALERTS:
+            self._attr_alarm_state: AlarmControlPanelState | None = (
+                AlarmControlPanelState.TRIGGERED
+            )
+        else:
+            # Unrecognized values, such as a command name briefly stored as
+            # the status after a set_hsm call, leave the state unknown
+            self._attr_alarm_state = _HSM_STATES.get(status or "")
+
+    @property
+    @override
+    def device_attrs(self) -> tuple[DeviceAttribute, ...] | None:
+        """Return this entity's associated attributes"""
+        return (DeviceAttribute.HSM_STATUS, DeviceAttribute.HSM_ALERT)
+
+    @override
+    async def async_alarm_disarm(self, code: str | None = None) -> None:
+        """Disarm HSM intrusion monitoring."""
+        _LOGGER.debug("Disarming %s", self.entity_id)
+        await self._hub.set_hsm(HsmCommand.DISARM)
+
+    @override
+    async def async_alarm_arm_away(self, code: str | None = None) -> None:
+        """Arm HSM for Away."""
+        _LOGGER.debug("Arming %s for Away", self.entity_id)
+        await self._hub.set_hsm(HsmCommand.ARM_AWAY)
+
+    @override
+    async def async_alarm_arm_home(self, code: str | None = None) -> None:
+        """Arm HSM for Home."""
+        _LOGGER.debug("Arming %s for Home", self.entity_id)
+        await self._hub.set_hsm(HsmCommand.ARM_HOME)
+
+    @override
+    async def async_alarm_arm_night(self, code: str | None = None) -> None:
+        """Arm HSM for Night."""
+        _LOGGER.debug("Arming %s for Night", self.entity_id)
+        await self._hub.set_hsm(HsmCommand.ARM_NIGHT)
+
+
 def is_security_keypad(
     device: Device, _overrides: dict[str, str] | None = None
 ) -> bool:
@@ -236,8 +304,15 @@ async def async_setup_entry(
         is_security_keypad,
     )
 
+    hub = get_hub(hass, entry.entry_id)
+    if hub.hsm_supported:
+        hsm_panel = HubitatHsmAlarmPanel(hub=hub, device=hub.device)
+        hub.add_entities([hsm_panel])
+        async_add_entities([hsm_panel])
+
 
 if TYPE_CHECKING:
     from .hub import DEVICE_TYPECHECK, HUB_TYPECHECK
 
     test_alarm = HubitatSecurityKeypad(hub=HUB_TYPECHECK, device=DEVICE_TYPECHECK)
+    test_hsm = HubitatHsmAlarmPanel(hub=HUB_TYPECHECK, device=DEVICE_TYPECHECK)

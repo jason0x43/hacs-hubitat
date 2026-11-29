@@ -18,7 +18,13 @@ from aiohttp.client_exceptions import (
     ContentTypeError,
 )
 
-from .const import HUBITAT_CLOUD_HOST, ID_HSM_STATUS, ID_MODE, DeviceAttribute
+from .const import (
+    HUBITAT_CLOUD_HOST,
+    ID_HSM_STATUS,
+    ID_MODE,
+    DeviceAttribute,
+    HsmAlert,
+)
 from .error import InvalidConfig, InvalidMode, InvalidToken, RequestError
 from .server import Server, create_server
 from .types import Device, Event, HubVariable, Mode
@@ -93,6 +99,7 @@ class Hub:
         self._modes: list[Mode] = []
         self._mode_supported: bool | None = None
         self._hsm_status: str | None = None
+        self._hsm_alert: str | None = None
         self._hsm_supported: bool | None = None
 
         self.event_url: str | None = _get_event_url(port, event_url)
@@ -145,6 +152,11 @@ class Hub:
         return self._hsm_status
 
     @property
+    def hsm_alert(self) -> str | None:
+        """Return the active HSM alert, if any."""
+        return self._hsm_alert
+
+    @property
     def hsm_supported(self) -> bool | None:
         return self._hsm_supported
 
@@ -161,7 +173,7 @@ class Hub:
         self._listeners[ID_MODE].append(listener)
 
     def add_hsm_listener(self, listener: Listener) -> None:
-        """Listen for updates for the hub HSM status."""
+        """Listen for updates for the hub HSM status and alerts."""
         if ID_HSM_STATUS not in self._listeners:
             self._listeners[ID_HSM_STATUS] = []
         self._listeners[ID_HSM_STATUS].append(listener)
@@ -503,6 +515,14 @@ class Hub:
 
         elif event_name == "hsmStatus":
             self._hsm_status = event_value
+            # A status change ends any active alert
+            self._hsm_alert = None
+            evt = Event(content)
+            for listener in self._listeners.get(ID_HSM_STATUS, []):
+                listener(evt)
+
+        elif event_name == "hsmAlert":
+            self._hsm_alert = None if event_value == HsmAlert.CANCEL else event_value
             evt = Event(content)
             for listener in self._listeners.get(ID_HSM_STATUS, []):
                 listener(evt)

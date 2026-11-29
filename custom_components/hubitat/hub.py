@@ -509,9 +509,27 @@ class Hub(HasId):
         return self._hub.hsm_status
 
     @property
+    def hsm_alert(self) -> str | None:
+        """Return the active HSM alert of this hub, if any."""
+        return self._hub.hsm_alert
+
+    @property
     def hsm_supported(self) -> bool | None:
         """Return true if this hub supports HSM setting and status."""
         return self._hub.hsm_supported
+
+    def _sync_hsm_attrs(self) -> None:
+        """Copy the hub's HSM status and alert to the hub device."""
+        if self.hsm_status:
+            self.device.update_attr(DeviceAttribute.HSM_STATUS, self.hsm_status, None)
+        # Attributes can't hold None, so an empty string means "no alert"
+        self.device.update_attr(DeviceAttribute.HSM_ALERT, self.hsm_alert or "", None)
+
+    def _handle_hsm_event(self, event: Event) -> None:
+        """Handle an HSM status or alert event from the hub."""
+        self._sync_hsm_attrs()
+        for listener in self._hub_device_listeners:
+            listener(event)
 
     @property
     def temperature_unit(self) -> UnitOfTemperature:
@@ -804,6 +822,11 @@ class Hub(HasId):
                         "currentValue": hubitat_hub.hsm_status,
                         "dataType": "ENUM",
                     },
+                    {
+                        "name": "hsm_alert",
+                        "currentValue": hubitat_hub.hsm_alert or "",
+                        "dataType": "STRING",
+                    },
                 ],
                 "capabilities": [],
                 "commands": [],
@@ -858,17 +881,8 @@ class Hub(HasId):
                 hub.device.update_attr(DeviceAttribute.MODE, hub.mode, None)
 
         if hub.hsm_supported:
-
-            def handle_hsm_status_event(event: Event):
-                device.update_attr(
-                    DeviceAttribute.HSM_STATUS, cast(str, event.value), None
-                )
-                for listener in hub._hub_device_listeners:
-                    listener(event)
-
-            hub._hub.add_hsm_listener(handle_hsm_status_event)
-            if hub.hsm_status:
-                hub.device.update_attr(DeviceAttribute.HSM_STATUS, hub.hsm_status, None)
+            hub._hub.add_hsm_listener(hub._handle_hsm_event)
+            hub._sync_hsm_attrs()
 
         return hub
 
@@ -1002,6 +1016,11 @@ class Hub(HasId):
                             "currentValue": self._hub.hsm_status,
                             "dataType": "ENUM",
                         },
+                        {
+                            "name": "hsm_alert",
+                            "currentValue": self._hub.hsm_alert or "",
+                            "dataType": "STRING",
+                        },
                     ],
                     "capabilities": [],
                     "commands": [],
@@ -1056,19 +1075,8 @@ class Hub(HasId):
                     self.device.update_attr(DeviceAttribute.MODE, self.mode, None)
 
             if self.hsm_supported:
-
-                def handle_hsm_status_event(event: Event):
-                    self.device.update_attr(
-                        DeviceAttribute.HSM_STATUS, cast(str, event.value), None
-                    )
-                    for listener in self._hub_device_listeners:
-                        listener(event)
-
-                self._hub.add_hsm_listener(handle_hsm_status_event)
-                if self.hsm_status:
-                    self.device.update_attr(
-                        DeviceAttribute.HSM_STATUS, self.hsm_status, None
-                    )
+                self._hub.add_hsm_listener(self._handle_hsm_event)
+                self._sync_hsm_attrs()
 
             self.set_connected(True)
             should_sync_devices = cast(

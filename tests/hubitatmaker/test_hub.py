@@ -534,6 +534,47 @@ async def test_process_hsm_event() -> None:
     assert handler_called is True
 
 
+def hsm_alert_event(value: str) -> dict[str, Any]:
+    return {
+        "content": {
+            "name": "hsmAlert",
+            "value": value,
+            "displayName": "Home",
+            "deviceId": None,
+            "descriptionText": "hsmAlert",
+            "unit": None,
+            "type": None,
+            "data": None,
+        }
+    }
+
+
+@patch("aiohttp.request", new=create_fake_request())
+@patch("custom_components.hubitat.hubitatmaker.server.Server", new=MagicMock())
+@pytest.mark.asyncio
+async def test_process_hsm_alert_event() -> None:
+    """HSM alerts are tracked until cancelled or until the status changes."""
+    hub = Hub("1.2.3.4", "1234", "token")
+    await hub.start()
+
+    received: list[str] = []
+    hub.add_hsm_listener(lambda evt: received.append(evt.attribute))
+
+    assert hub.hsm_alert is None
+    hub.process_event(hsm_alert_event("intrusion"))
+    assert hub.hsm_alert == "intrusion"
+    hub.process_event(hsm_alert_event("cancel"))
+    assert hub.hsm_alert is None
+
+    hub.process_event(hsm_alert_event("smoke"))
+    assert hub.hsm_alert == "smoke"
+    hub.process_event(events["hsmAllDisarmed"])
+    assert hub.hsm_alert is None
+    assert hub.hsm_status == "allDisarmed"
+
+    assert received == ["hsmAlert", "hsmAlert", "hsmAlert", "hsmStatus"]
+
+
 @patch("aiohttp.request", new=create_fake_request())
 @patch("custom_components.hubitat.hubitatmaker.server.Server", new=MagicMock())
 @pytest.mark.asyncio

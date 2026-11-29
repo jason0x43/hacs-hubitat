@@ -13,6 +13,8 @@ DOMAIN = "hubitat"
 class HassStateAttribute(StrEnum):
     ALARM = "alarm"
     CODES = "codes"
+    HSM_ALERT = "hsm_alert"
+    HSM_STATUS = "hsm_status"
     CODE_LENGTH = "code_length"
     ENTRY_DELAY = "entry_delay"
     EXIT_DELAY = "exit_delay"
