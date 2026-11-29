@@ -29,7 +29,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import H_CONF_LEGACY_LIGHT_NAME_HEURISTIC
 from .cover import is_cover
 from .device import HubitatEntity, HubitatEntityArgs
 from .entities import create_and_add_entities
@@ -40,6 +39,7 @@ from .hubitatmaker import (
     DeviceCommand,
     HubitatColorMode,
 )
+from .util import uses_legacy_light_name_heuristic
 
 _LOGGER = getLogger(__name__)
 
@@ -376,9 +376,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Initialize light devices."""
-    legacy_label_heuristic = config_entry.data.get(
-        H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, True
-    )
+    legacy_label_heuristic = uses_legacy_light_name_heuristic(config_entry)
     _ = create_and_add_entities(
         hass,
         config_entry,

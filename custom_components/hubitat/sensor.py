@@ -101,6 +101,7 @@ class HubitatSensor(SensorEntity, HubitatEntity):
         # TODO: load options from device
         options: list[str] | None = None,
         numeric: bool = False,
+        can_be_unnamed: bool = True,
         **kwargs: Unpack[HubitatEntityArgs],
     ):
         """Initialize a sensor.
@@ -108,6 +109,9 @@ class HubitatSensor(SensorEntity, HubitatEntity):
         Set numeric for a sensor without a device class whose attribute holds
         numbers. Its Hubitat unit is used as reported, and values that aren't
         finite numbers are reported as unknown.
+
+        Set can_be_unnamed to False for a sensor that should keep its name even
+        when the device label ends with it (see HubitatEntity._entity_name).
         """
         HubitatEntity.__init__(self, **kwargs)
         SensorEntity.__init__(self)
@@ -121,7 +125,7 @@ class HubitatSensor(SensorEntity, HubitatEntity):
         )
 
         self._attribute = attribute
-        self._attr_name: str | None = self._entity_name(attr_name)
+        self._attr_name: str | None = self._entity_name(attr_name, can_be_unnamed)
         self._attr_native_unit_of_measurement: str | None = unit
         self._attr_device_class: SensorDeviceClass | None = device_class
         self._attr_state_class: SensorStateClass | None = state_class
@@ -915,6 +919,11 @@ def _create_generic_sensor(
 
     Attributes the driver declares as numbers are measurements, so Home
     Assistant graphs them and keeps statistics. Other types are shown as text.
+
+    A generic sensor always keeps its name. Its attribute may also be covered
+    by an entity that doesn't list it in device_attrs, such as an alarm
+    switch, or by one whose platform wasn't set up yet, and that entity should
+    be the one that shows as the device name.
     """
     is_number = device.attributes[attribute].type == "NUMBER"
     return HubitatSensor(
@@ -922,6 +931,7 @@ def _create_generic_sensor(
         device=device,
         attribute=attribute,
         attribute_name=to_display_name(attribute),
+        can_be_unnamed=False,
         enabled_default=False,
         device_class=None,
         state_class=SensorStateClass.MEASUREMENT if is_number else None,

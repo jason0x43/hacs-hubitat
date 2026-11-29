@@ -15,13 +15,14 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .compat import vol
-from .const import DOMAIN, H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, ICON_ALARM, ServiceName
+from .const import DOMAIN, ICON_ALARM, ServiceName
 from .device import HubitatEntity, HubitatEntityArgs
 from .entities import create_and_add_entities, create_and_add_event_emitters
 from .fan import is_fan
 from .hub import get_hub
 from .hubitatmaker import Device, DeviceCapability, DeviceCommand, HubVariable
 from .light import is_light
+from .util import uses_legacy_light_name_heuristic
 from .variable import HubitatVariableEntity
 
 _LOGGER = getLogger(__name__)
@@ -208,9 +209,7 @@ async def async_setup_entry(
 ) -> None:
     """Initialize switch devices."""
 
-    legacy_label_heuristic = config_entry.data.get(
-        H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, True
-    )
+    legacy_label_heuristic = uses_legacy_light_name_heuristic(config_entry)
 
     _ = create_and_add_entities(
         hass,

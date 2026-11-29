@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry
 from homeassistant.helpers.typing import UndefinedType
 
-from .const import DOMAIN, H_CONF_LEGACY_LIGHT_NAME_HEURISTIC
+from .const import DOMAIN
 from .hub import HUB_NAME, Hub
 from .hubitatmaker import Device, DeviceAttribute, Event
 from .types import Removable, UpdateableEntity
@@ -21,6 +21,7 @@ from .util import (
     get_device_overrides,
     get_hub_device_id,
     label_suffix_length,
+    uses_legacy_light_name_heuristic,
 )
 
 _LOGGER = getLogger(__name__)
@@ -161,7 +162,7 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
                 self.__class__,
             )
 
-    def _entity_name(self, name: str) -> str | None:
+    def _entity_name(self, name: str, can_be_unnamed: bool = True) -> str | None:
         """Return the name of an entity for one part of its device.
 
         The name is title-cased, such as "Battery". When the device label
@@ -171,11 +172,16 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
         device shows as the device name: the device has no entity that
         represents the whole device, and no other attribute of the device
         matches more of the label.
+
+        Pass can_be_unnamed=False for an entity that should always keep its
+        name, such as a generic sensor for an attribute another entity may
+        already cover.
         """
         label = self._device.label
         match_length = label_suffix_length(label, name)
         if (
-            match_length > 0
+            can_be_unnamed
+            and match_length > 0
             and not any(
                 label_suffix_length(label, attr) > match_length
                 for attr in self._device.attributes
@@ -292,7 +298,10 @@ def device_has_primary_entity(hub: Hub, device: Device) -> bool:
     """Return True if a device has an entity that represents the whole device.
 
     These are the entities that have no name of their own, such as lights,
-    switches and locks.
+    switches and locks. The checks are the ones the platforms use to decide
+    which devices get those entities, called the same way.
+    tests/test_entity_naming.py sets up the platforms to check that this
+    stays in sync with the entities they create.
     """
     # The platform modules import this one, so their checks are imported here.
     from .alarm_control_panel import is_security_keypad
@@ -305,9 +314,7 @@ def device_has_primary_entity(hub: Hub, device: Device) -> bool:
 
     entry = hub.config_entry
     overrides = get_device_overrides(entry)
-    legacy_label_heuristic = bool(
-        entry.data.get(H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, True)
-    )
+    legacy_label_heuristic = uses_legacy_light_name_heuristic(entry)
     if is_light(device, overrides, legacy_label_heuristic):
         return True
     if is_switch(device, overrides, legacy_label_heuristic):

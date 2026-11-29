@@ -5,7 +5,11 @@ from typing import Protocol, cast
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.device_registry import DeviceEntry
 
-from .const import DOMAIN, H_CONF_DEVICE_TYPE_OVERRIDES
+from .const import (
+    DOMAIN,
+    H_CONF_DEVICE_TYPE_OVERRIDES,
+    H_CONF_LEGACY_LIGHT_NAME_HEURISTIC,
+)
 from .error import DeviceError
 from .hubitatmaker.types import Device
 from .types import HasToken
@@ -30,6 +34,11 @@ def get_device_overrides(config_entry: ConfigEntry) -> dict[str, str]:
         dict[str, str],
         config_entry.options.get(H_CONF_DEVICE_TYPE_OVERRIDES, {}),
     )
+
+
+def uses_legacy_light_name_heuristic(config_entry: ConfigEntry) -> bool:
+    """Return True if switches with "light" in their label count as lights."""
+    return bool(config_entry.data.get(H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, True))
 
 
 class HasId(Protocol):
@@ -68,12 +77,17 @@ def to_display_name(identifier: str) -> str:
         return identifier
 
 
-def _name_words(name: str) -> list[str]:
-    """Split a label or identifier into lowercase words."""
+def _name_words(name: str | None) -> list[str]:
+    """Split a label or identifier into lowercase words.
+
+    A missing label (the hub may not send one) has no words.
+    """
+    if not isinstance(name, str):
+        return []
     return re.findall(r"[a-z0-9]+", to_display_name(name).lower())
 
 
-def label_suffix_length(label: str, name: str) -> int:
+def label_suffix_length(label: str | None, name: str) -> int:
     """Return how many words of a label a name matches at its end.
 
     The match is case-insensitive and on whole words, so "Family Room Motion"
