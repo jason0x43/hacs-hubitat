@@ -29,6 +29,7 @@ from .compat import vol
 from .const import (
     DOMAIN,
     H_CONF_APP_ID,
+    H_CONF_EVENT_URL,
     H_CONF_HUB_ID,
     H_CONF_LEGACY_LIGHT_NAME_HEURISTIC,
     H_CONF_SERVER_PORT,
@@ -62,11 +63,12 @@ CONFIG_SCHEMA = vol.Schema(
         vol.Required(CONF_HOST): str,
         vol.Required(H_CONF_APP_ID): str,
         vol.Required(CONF_ACCESS_TOKEN): str,
-        vol.Optional(H_CONF_SERVER_URL): str,
+        vol.Optional(H_CONF_EVENT_URL): str,
         vol.Optional(H_SECTION_EVENT_SERVER, default={}): section(
             vol.Schema(
                 {
                     vol.Optional(H_CONF_USE_EVENT_SERVER, default=False): bool,
+                    vol.Optional(H_CONF_SERVER_URL): str,
                     vol.Optional(H_CONF_SERVER_PORT): int,
                     vol.Optional(H_CONF_SERVER_SSL_CERT): str,
                     vol.Optional(H_CONF_SERVER_SSL_KEY): str,
@@ -112,7 +114,7 @@ class HubitatConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Hubitat."""
 
     VERSION: int = 2
-    MINOR_VERSION: int = 3
+    MINOR_VERSION: int = 4
 
     hub: HubitatHub | None = None
 
@@ -238,6 +240,7 @@ class HubitatOptionsFlow(OptionsFlow):
                     H_CONF_APP_ID: app_id,
                     CONF_ACCESS_TOKEN: access_token,
                     H_CONF_SERVER_PORT: user_input.get(H_CONF_SERVER_PORT),
+                    H_CONF_EVENT_URL: user_input.get(H_CONF_EVENT_URL),
                     H_CONF_SERVER_URL: user_input.get(H_CONF_SERVER_URL),
                     H_CONF_USE_EVENT_SERVER: user_input.get(H_CONF_USE_EVENT_SERVER),
                     H_CONF_SERVER_SSL_CERT: user_input.get(H_CONF_SERVER_SSL_CERT),
@@ -249,6 +252,7 @@ class HubitatOptionsFlow(OptionsFlow):
                 _ = await _validate_input(check_input, self.hass)
                 self.options[CONF_HOST] = user_input[CONF_HOST]
                 self.options[H_CONF_SERVER_PORT] = user_input.get(H_CONF_SERVER_PORT)
+                self.options[H_CONF_EVENT_URL] = user_input.get(H_CONF_EVENT_URL)
                 self.options[H_CONF_SERVER_URL] = user_input.get(H_CONF_SERVER_URL)
                 self.options[H_CONF_USE_EVENT_SERVER] = bool(
                     user_input.get(H_CONF_USE_EVENT_SERVER)
@@ -334,11 +338,11 @@ class HubitatOptionsFlow(OptionsFlow):
                         },
                     ): str,
                     vol.Optional(
-                        H_CONF_SERVER_URL,
+                        H_CONF_EVENT_URL,
                         description={
                             "suggested_value": entry.options.get(
-                                H_CONF_SERVER_URL,
-                                entry.data.get(H_CONF_SERVER_URL),
+                                H_CONF_EVENT_URL,
+                                entry.data.get(H_CONF_EVENT_URL),
                             )
                             or ""
                         },
@@ -349,6 +353,16 @@ class HubitatOptionsFlow(OptionsFlow):
                                 vol.Optional(
                                     H_CONF_USE_EVENT_SERVER, default=use_event_server
                                 ): bool,
+                                vol.Optional(
+                                    H_CONF_SERVER_URL,
+                                    description={
+                                        "suggested_value": entry.options.get(
+                                            H_CONF_SERVER_URL,
+                                            entry.data.get(H_CONF_SERVER_URL),
+                                        )
+                                        or ""
+                                    },
+                                ): str,
                                 vol.Optional(
                                     H_CONF_SERVER_PORT,
                                     description={
@@ -448,10 +462,15 @@ async def _validate_input(
     app_id = cast(str, user_input[H_CONF_APP_ID])
     token = cast(str, user_input[CONF_ACCESS_TOKEN])
     port: int | None = user_input.get(H_CONF_SERVER_PORT)
-    event_url: str | None = user_input.get(H_CONF_SERVER_URL)
+    # The base URL the hub uses to reach HA's webhook
+    event_url: str | None = user_input.get(H_CONF_EVENT_URL)
+    # The full URL the hub uses to reach the legacy event server
+    server_url: str | None = user_input.get(H_CONF_SERVER_URL)
 
     if event_url:
         event_url = cv.url(event_url)
+    if server_url:
+        server_url = cv.url(server_url)
 
     if is_cloud_host(host):
         if user_input.get(H_CONF_USE_EVENT_SERVER):
@@ -459,7 +478,7 @@ async def _validate_input(
         if hass is not None and not can_deliver_cloud_events(hass, event_url):
             raise NoPublicUrl()
 
-    hub = HubitatHub(host, app_id, token, port=port, event_url=event_url)
+    hub = HubitatHub(host, app_id, token, port=port, event_url=server_url)
     await hub.check_config()
 
     return {"label": f"Hubitat ({get_hub_short_id(hub)})", "hub": hub}

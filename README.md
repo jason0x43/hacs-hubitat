@@ -114,11 +114,11 @@ Hubs accessed through the cloud can't use the legacy event server. Because every
 
 Before webhooks, the integration received events with its own Python-based web server, listening on a separate port. It's still available with the **Use the legacy event server** option in the form's **Legacy event server** section, for setups where Hubitat can reach that server but not Home Assistant itself. Existing installations that had customized the event server URL, port, or SSL settings keep using it after upgrading; other installations switch to the webhook automatically.
 
-When the legacy event server is enabled, the **Event URL** option is the complete URL (host + port) that Hubitat should use to access the server. If Home Assistant runs in a Docker container, this would typically be the address or hostname of the machine hosting the container. The port in the URL will also be used internally for the event server. The legacy event server doesn't use Home Assistant's internal or external URLs.
+When the legacy event server is enabled, the **Event server URL** option in that section is the complete URL (host + port) that Hubitat should use to access the server. The **Event URL** option at the top of the form only applies to the webhook. If Home Assistant runs in a Docker container, this would typically be the address or hostname of the machine hosting the container. The port in the URL will also be used internally for the event server. The legacy event server doesn't use Home Assistant's internal or external URLs.
 
 If, for some reason, the event server needs to bind to a different port internally than the port given in the event server URL, you would use the **event server port** option. This option is also useful on its own if you want the event server to bind to a known port all the time instead of using a randomly available port.
 
-> ⚠️ Note that with the legacy event server, the event URL, if specified, should only include a protocol and a host, _not_ a path. The server always listens at `/`.
+> ⚠️ Note that the event server URL, if specified, should only include a protocol and a host, _not_ a path. The server always listens at `/`.
 
 ### Hub on a different network
 
@@ -133,7 +133,7 @@ If the only way for HA to reach the hub is through the Hubitat cloud, see [Hubit
 
 **Events.** By default Hubitat sends events to HA's [internal URL](#home-assistant-network-settings), which usually won’t work from another network. Set the **Event URL** option to an address Hubitat can use to reach HA itself, such as a public hostname or a VPN address, plus HA’s port (e.g., `http://ha.example.com:8123`). See [Receiving events](#receiving-events).
 
-If you use the [legacy event server](#legacy-event-server) instead, set the **Event URL** to the server’s address plus a fixed port (e.g., `http://ha.example.com:12345`), and use the **event server port** option if the port HA listens on is different from the one in the URL (for example, when a router forwards an external port to a different internal one).
+If you use the [legacy event server](#legacy-event-server) instead, set its **Event server URL** to the server’s address plus a fixed port (e.g., `http://ha.example.com:12345`), and use the **event server port** option if the port HA listens on is different from the one in the URL (for example, when a router forwards an external port to a different internal one).
 
 The legacy event server binds to the local address HA uses to reach the hub, not to all interfaces. Any port forwarding, container port mapping, or reverse proxy needs to send traffic to that address and port. With [debug logging](#logging) enabled, the address and port are logged in a “Listening on …” message when the integration starts.
 

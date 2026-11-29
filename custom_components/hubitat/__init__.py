@@ -19,6 +19,7 @@ from homeassistant.core import Event, HomeAssistant
 from .compat import vol
 from .const import (
     DOMAIN,
+    H_CONF_EVENT_URL,
     H_CONF_HUB_ID,
     H_CONF_HUBITAT_EVENT,
     H_CONF_LEGACY_LIGHT_NAME_HEURISTIC,
@@ -61,6 +62,7 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
     _LOGGER.debug("Migrating config entry from version %s", config_entry.version)
 
     new_data = {**config_entry.data}
+    new_options = {**config_entry.options}
     version = config_entry.version
     minor_version = config_entry.minor_version
     unique_id: str | None = None
@@ -99,13 +101,28 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
         )
         minor_version = 3
 
+    if minor_version < 4:
+        # Webhook-mode entries created by pre-release 0.12 builds stored the
+        # webhook base URL under server_url, which now only holds the legacy event
+        # server URL. Move it to event_url so the override still applies.
+        use_event_server = new_options.get(
+            H_CONF_USE_EVENT_SERVER, new_data.get(H_CONF_USE_EVENT_SERVER)
+        )
+        if new_data.get(H_CONF_WEBHOOK_ID) and not use_event_server:
+            for store in (new_data, new_options):
+                if store.get(H_CONF_SERVER_URL) and not store.get(H_CONF_EVENT_URL):
+                    store[H_CONF_EVENT_URL] = store.pop(H_CONF_SERVER_URL)
+        minor_version = 4
+
     if (
         new_data != config_entry.data
+        or new_options != config_entry.options
         or version != config_entry.version
         or minor_version != config_entry.minor_version
     ):
         update_kwargs: dict[str, Any] = {
             "data": new_data,
+            "options": new_options,
             "version": version,
             "minor_version": minor_version,
         }
