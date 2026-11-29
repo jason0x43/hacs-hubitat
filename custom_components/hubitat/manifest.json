@@ -1,6 +1,6 @@
 {
   "$schema": "../../manifest-schema.json",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "domain": "hubitat",
   "name": "Hubitat",
   "config_flow": true,
