@@ -12,11 +12,16 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry
 from homeassistant.helpers.typing import UndefinedType
 
-from .const import DOMAIN
-from .hub import Hub
+from .const import DOMAIN, H_CONF_LEGACY_LIGHT_NAME_HEURISTIC
+from .hub import HUB_NAME, Hub
 from .hubitatmaker import Device, DeviceAttribute, Event
 from .types import Removable, UpdateableEntity
-from .util import get_device_identifiers, get_hub_device_id
+from .util import (
+    get_device_identifiers,
+    get_device_overrides,
+    get_hub_device_id,
+    label_suffix_length,
+)
 
 _LOGGER = getLogger(__name__)
 
@@ -136,7 +141,12 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
         HubitatBase.__init__(self, **kwargs)
         UpdateableEntity.__init__(self)
 
-        self._attr_name: str | None = self._device.label
+        # Names are relative to the device (has_entity_name). The entity that
+        # represents the whole device, such as a light or lock, has no name of
+        # its own and shows as the device name. Entities for one part of a
+        # device set a name with _entity_name().
+        self._attr_has_entity_name: bool = True
+        self._attr_name: str | None = None
         self._attr_unique_id: str | None = get_hub_device_id(self._hub, self._device)
         self._attr_should_poll: bool = False
         self._attr_device_info: device_registry.DeviceInfo | None = get_device_info(
@@ -150,6 +160,30 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
                 self._device.id,
                 self.__class__,
             )
+
+    def _entity_name(self, name: str) -> str | None:
+        """Return the name of an entity for one part of its device.
+
+        The name is title-cased, such as "Battery". When the device label
+        already ends with it, such as the motion sensor of a "Family Room
+        Motion" device, the entity has no name and shows as the device name, so
+        the word isn't repeated. That happens only when no other entity of the
+        device shows as the device name: the device has no entity that
+        represents the whole device, and no other attribute of the device
+        matches more of the label.
+        """
+        label = self._device.label
+        match_length = label_suffix_length(label, name)
+        if (
+            match_length > 0
+            and not any(
+                label_suffix_length(label, attr) > match_length
+                for attr in self._device.attributes
+            )
+            and not device_has_primary_entity(self._hub, self._device)
+        ):
+            return None
+        return name.title()
 
     def __del__(self):
         if not getattr(self, "_listens_for_device_events", False):
@@ -216,7 +250,7 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
         If this entity is enabled, reload the entity state from the underlying
         device and tell HA that the state has updated.
         """
-        _LOGGER.debug(f"handling event for {self} ({self.name}, {self.__class__})")
+        _LOGGER.debug(f"handling event for {self} ({self.__class__})")
         self.reload_state()
 
     def reload_state(self) -> None:
@@ -252,6 +286,36 @@ class HubitatEventEmitter(HubitatBase):
     def __repr__(self) -> str:
         """Return the representation."""
         return f"<HubitatEventEmitter {self.device_name}>"
+
+
+def device_has_primary_entity(hub: Hub, device: Device) -> bool:
+    """Return True if a device has an entity that represents the whole device.
+
+    These are the entities that have no name of their own, such as lights,
+    switches and locks.
+    """
+    # The platform modules import this one, so their checks are imported here.
+    from .alarm_control_panel import is_security_keypad
+    from .climate import is_thermostat
+    from .fan import is_fan
+    from .light import is_light
+    from .lock import is_lock
+    from .switch import is_switch
+    from .valve import is_valve
+
+    entry = hub.config_entry
+    overrides = get_device_overrides(entry)
+    legacy_label_heuristic = bool(
+        entry.data.get(H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, True)
+    )
+    if is_light(device, overrides, legacy_label_heuristic):
+        return True
+    if is_switch(device, overrides, legacy_label_heuristic):
+        return True
+    return any(
+        is_type(device, overrides)
+        for is_type in (is_fan, is_lock, is_thermostat, is_valve, is_security_keypad)
+    )
 
 
 def get_device_info(hub: Hub, device: Device) -> device_registry.DeviceInfo:
@@ -295,6 +359,11 @@ def get_device_info_fields(hub: Hub, device: Device) -> dict[str, Any]:
         else:
             fields["via_device"] = (DOMAIN, hub.id)
         fields["model"] = device.type
+        fields["manufacturer"] = "Hubitat"
+    else:
+        # Hub entities can be added before the hub device is registered, and
+        # their names are relative to the device's name.
+        fields["name"] = HUB_NAME
         fields["manufacturer"] = "Hubitat"
 
     return fields

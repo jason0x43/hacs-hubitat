@@ -146,7 +146,7 @@ class HubitatFan(FanEntity, HubitatEntity):
         """Turn on the switch."""
         _LOGGER.debug(
             "Turning on %s with percent [%s] or preset[ %s]",
-            self.name,
+            self._device.label,
             percentage,
             preset_mode,
         )
@@ -162,7 +162,7 @@ class HubitatFan(FanEntity, HubitatEntity):
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the switch."""
-        _LOGGER.debug("Turning off %s", self.name)
+        _LOGGER.debug("Turning off %s", self._device.label)
         if DeviceCapability.SWITCH in self._device.capabilities:
             await self.send_command(DeviceCommand.OFF)
         else:

@@ -45,6 +45,8 @@ from homeassistant.const import (
     UnitOfVolumetricFlux,
 )
 
+pytestmark = pytest.mark.usefixtures("no_primary_entity")
+
 
 def test_sensor_init():
     """Test that a generic sensor can be initialized."""

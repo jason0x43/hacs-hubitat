@@ -68,6 +68,27 @@ def to_display_name(identifier: str) -> str:
         return identifier
 
 
+def _name_words(name: str) -> list[str]:
+    """Split a label or identifier into lowercase words."""
+    return re.findall(r"[a-z0-9]+", to_display_name(name).lower())
+
+
+def label_suffix_length(label: str, name: str) -> int:
+    """Return how many words of a label a name matches at its end.
+
+    The match is case-insensitive and on whole words, so "Family Room Motion"
+    ends with "motion" (1 word) but not with "tion". An identifier such as
+    "carbonDioxide" matches as "carbon dioxide". Returns 0 for no match.
+    """
+    name_words = _name_words(name)
+    label_words = _name_words(label)
+    if not name_words or len(name_words) > len(label_words):
+        return 0
+    if label_words[-len(name_words) :] != name_words:
+        return 0
+    return len(name_words)
+
+
 def get_device_identifiers(hub_id: str, device_id: str) -> set[tuple[str, str]]:
     """Return the device identifiers."""
     dev_identifier = device_id

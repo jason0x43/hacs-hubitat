@@ -59,7 +59,7 @@ class HubitatCover(CoverEntity, HubitatEntity):
             features |= CoverEntityFeature.STOP
         self._attr_supported_features = features
         self._attr_unique_id = f"{super().unique_id}::cover::{attribute}"
-        self._attr_name = f"{super().name} {self._attribute}".title()
+        self._attr_name = self._entity_name(self._attribute)
         self._device_attrs = (
             self._attribute,
             DeviceAttribute.LEVEL,
@@ -103,13 +103,13 @@ class HubitatCover(CoverEntity, HubitatEntity):
     @override
     async def async_close_cover(self, **kwargs: Any) -> None:
         """Close the cover."""
-        _LOGGER.debug("Closing %s", self.name)
+        _LOGGER.debug("Closing %s", self._device.label)
         await self.send_command(DeviceCommand.CLOSE)
 
     @override
     async def async_open_cover(self, **kwargs: Any) -> None:
         """Open the cover."""
-        _LOGGER.debug("Opening %s", self.name)
+        _LOGGER.debug("Opening %s", self._device.label)
         await self.send_command(DeviceCommand.OPEN)
 
     @override
@@ -124,7 +124,7 @@ class HubitatCover(CoverEntity, HubitatEntity):
         """Stop the cover."""
         if self._stop_command is None:
             return
-        _LOGGER.debug("Stopping %s", self.name)
+        _LOGGER.debug("Stopping %s", self._device.label)
         await self.send_command(self._stop_command)
 
 

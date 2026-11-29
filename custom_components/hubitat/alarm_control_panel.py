@@ -167,35 +167,35 @@ class HubitatSecurityKeypad(AlarmControlPanelEntity, HubitatEntity):
     @override
     async def async_alarm_disarm(self, code: str | None = None) -> None:
         """Send disarm command."""
-        _LOGGER.debug("Disarming %s", self.name)
+        _LOGGER.debug("Disarming %s", self._device.label)
         await self.send_command(DeviceCommand.DISARM)
 
     @override
     async def async_alarm_arm_away(self, code: str | None = None) -> None:
         """Send arm away command."""
-        _LOGGER.debug("Setting armed to 'Away' for %s", self.name)
+        _LOGGER.debug("Setting armed to 'Away' for %s", self._device.label)
         await self.send_command(DeviceCommand.ARM_AWAY)
 
     @override
     async def async_alarm_arm_home(self, code: str | None = None) -> None:
         """Send arm home command."""
-        _LOGGER.debug("Setting armed to 'Home' for %s", self.name)
+        _LOGGER.debug("Setting armed to 'Home' for %s", self._device.label)
         await self.send_command(DeviceCommand.ARM_HOME)
 
     @override
     async def async_alarm_trigger(self, code: str | None = None) -> None:
         """Send alarm trigger command."""
-        _LOGGER.debug("Triggering alarm %s", self.name)
+        _LOGGER.debug("Triggering alarm %s", self._device.label)
         await self.send_command(DeviceCommand.BOTH)
 
     async def set_entry_delay(self, delay: int) -> None:
         """Set the entry delay in seconds."""
-        _LOGGER.debug("Setting entry delay for %s to %d", self.name, delay)
+        _LOGGER.debug("Setting entry delay for %s to %d", self._device.label, delay)
         await self.send_command(DeviceCommand.SET_ENTRY_DELAY, delay)
 
     async def set_exit_delay(self, delay: int) -> None:
         """Set the entry delay in seconds."""
-        _LOGGER.debug("Setting exit delay for %s to %d", self.name, delay)
+        _LOGGER.debug("Setting exit delay for %s to %d", self._device.label, delay)
         await self.send_command(DeviceCommand.SET_EXIT_DELAY, delay)
 
     async def clear_code(self, position: int) -> None:

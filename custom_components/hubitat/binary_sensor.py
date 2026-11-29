@@ -64,7 +64,7 @@ class HubitatBinarySensor(BinarySensorEntity, HubitatEntity):
         self._attr_unique_id: str | None = (
             f"{super().unique_id}::binary_sensor::{self._attribute}"
         )
-        self._attr_name: str | None = f"{super().name} {self._attribute}".title()
+        self._attr_name: str | None = self._entity_name(self._attribute)
         self.load_state()
 
     @override
@@ -90,7 +90,7 @@ class HubitatHubConnectionBinarySensor(BinarySensorEntity, HubitatEntity):
         BinarySensorEntity.__init__(self)
 
         self._attr_unique_id = f"{self._hub.id}::binary_sensor::hub_status"
-        self._attr_name = f"{super().name} Status".title()
+        self._attr_name = self._entity_name("Status")
         self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
         self._connection_listener = None
         self.load_state()

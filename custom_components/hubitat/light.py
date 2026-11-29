@@ -149,12 +149,16 @@ class HubitatLight(LightEntity, HubitatEntity):
             low, high = sorted(round(float(v)) for v in value)
         except (OverflowError, TypeError, ValueError) as e:
             _LOGGER.debug(
-                "Ignoring invalid color temperature range for %s: %s", self.name, e
+                "Ignoring invalid color temperature range for %s: %s",
+                self._device.label,
+                e,
             )
             return DEFAULT_MIN_KELVIN, DEFAULT_MAX_KELVIN
         if low <= 0 or high > _MAX_COLOR_TEMP_KELVIN or low == high:
             _LOGGER.debug(
-                "Ignoring invalid color temperature range for %s: %s", self.name, value
+                "Ignoring invalid color temperature range for %s: %s",
+                self._device.label,
+                value,
             )
             return DEFAULT_MIN_KELVIN, DEFAULT_MAX_KELVIN
         return low, high
@@ -220,7 +224,7 @@ class HubitatLight(LightEntity, HubitatEntity):
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the light."""
-        _LOGGER.debug(f"Turning on {self.name} with {kwargs}")
+        _LOGGER.debug(f"Turning on {self._device.label} with {kwargs}")
 
         props: dict[str, int | str] = {}
         caps = self._device.capabilities
@@ -239,7 +243,7 @@ class HubitatLight(LightEntity, HubitatEntity):
         if ATTR_COLOR_TEMP_KELVIN in kwargs and DeviceCapability.COLOR_TEMP in caps:
             props["temp"] = kwargs[ATTR_COLOR_TEMP_KELVIN]
 
-        _LOGGER.debug(f"Light {self.name} turn-on props: {props}")
+        _LOGGER.debug(f"Light {self._device.label} turn-on props: {props}")
 
         if "time" in props:
             if "hue" in props:
@@ -308,7 +312,7 @@ class HubitatLight(LightEntity, HubitatEntity):
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the light."""
-        _LOGGER.debug(f"Turning off {self.name}")
+        _LOGGER.debug(f"Turning off {self._device.label}")
         if ATTR_TRANSITION in kwargs:
             time = cast(float, kwargs[ATTR_TRANSITION])
             await self.send_command(DeviceCommand.SET_LEVEL, 0, time)
