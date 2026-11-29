@@ -5,20 +5,20 @@ from copy import deepcopy
 from typing import Any, TypedDict, cast, override
 
 import homeassistant.helpers.config_validation as cv
+from homeassistant.components import webhook
 from homeassistant.config_entries import (
-    CONN_CLASS_LOCAL_PUSH,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
-    OptionsFlowWithConfigEntry,
 )
 from homeassistant.const import (
     CONF_ACCESS_TOKEN,
     CONF_HOST,
     CONF_TEMPERATURE_UNIT,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
@@ -29,6 +29,7 @@ from .compat import vol
 from .const import (
     DOMAIN,
     H_CONF_APP_ID,
+    H_CONF_EVENT_URL,
     H_CONF_HUB_ID,
     H_CONF_LEGACY_LIGHT_NAME_HEURISTIC,
     H_CONF_SERVER_PORT,
@@ -37,10 +38,14 @@ from .const import (
     H_CONF_SERVER_URL,
     H_CONF_SYNC_AREAS,
     H_CONF_SYNC_DEVICES,
+    H_CONF_USE_EVENT_SERVER,
+    H_CONF_WEBHOOK_ID,
+    H_SECTION_EVENT_SERVER,
     TEMP_C,
     TEMP_F,
     ConfigStep,
 )
+from .event_delivery import can_deliver_cloud_events, is_cloud_host
 from .hubitatmaker import (
     ConnectionError,
     Hub as HubitatHub,
@@ -58,10 +63,19 @@ CONFIG_SCHEMA = vol.Schema(
         vol.Required(CONF_HOST): str,
         vol.Required(H_CONF_APP_ID): str,
         vol.Required(CONF_ACCESS_TOKEN): str,
-        vol.Optional(H_CONF_SERVER_URL): str,
-        vol.Optional(H_CONF_SERVER_PORT): int,
-        vol.Optional(H_CONF_SERVER_SSL_CERT): str,
-        vol.Optional(H_CONF_SERVER_SSL_KEY): str,
+        vol.Optional(H_CONF_EVENT_URL): str,
+        vol.Optional(H_SECTION_EVENT_SERVER, default={}): section(
+            vol.Schema(
+                {
+                    vol.Optional(H_CONF_USE_EVENT_SERVER, default=False): bool,
+                    vol.Optional(H_CONF_SERVER_URL): str,
+                    vol.Optional(H_CONF_SERVER_PORT): int,
+                    vol.Optional(H_CONF_SERVER_SSL_CERT): str,
+                    vol.Optional(H_CONF_SERVER_SSL_KEY): str,
+                }
+            ),
+            {"collapsed": True},
+        ),
         vol.Optional(CONF_TEMPERATURE_UNIT): SelectSelector(
             SelectSelectorConfig(
                 options=[TEMP_F, TEMP_C],
@@ -73,6 +87,17 @@ CONFIG_SCHEMA = vol.Schema(
         vol.Optional(H_CONF_SYNC_AREAS, default=False): bool,
     }
 )
+
+
+def _flatten_sections(user_input: dict[str, Any]) -> dict[str, Any]:
+    """Move the values of form sections to the top level.
+
+    Entry data and options store every value at the top level, regardless of how
+    the form groups them.
+    """
+    data = dict(user_input)
+    data.update(data.pop(H_SECTION_EVENT_SERVER, None) or {})
+    return data
 
 
 def _temperature_unit_option(entry: ConfigEntry) -> vol.Marker:
@@ -89,8 +114,7 @@ class HubitatConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Hubitat."""
 
     VERSION: int = 2
-    MINOR_VERSION: int = 2
-    CONNECTION_CLASS: str = CONN_CLASS_LOCAL_PUSH
+    MINOR_VERSION: int = 4
 
     hub: HubitatHub | None = None
 
@@ -110,10 +134,12 @@ class HubitatConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            user_input = _flatten_sections(user_input)
             try:
-                info = await _validate_input(user_input)
+                info = await _validate_input(user_input, self.hass)
                 entry_data = deepcopy(user_input)
                 entry_data[H_CONF_LEGACY_LIGHT_NAME_HEURISTIC] = False
+                entry_data[H_CONF_WEBHOOK_ID] = webhook.async_generate_id()
                 self.hub = info["hub"]
 
                 # Generate hub_id from initial token and store it
@@ -150,6 +176,10 @@ class HubitatConfigFlow(ConfigFlow, domain=DOMAIN):
             except vol.Invalid:
                 _LOGGER.exception("Invalid event URL")
                 errors["base"] = "invalid_event_url"
+            except CloudRequiresWebhook:
+                errors["base"] = "cloud_requires_webhook"
+            except NoPublicUrl:
+                errors["base"] = "no_public_url"
             except Exception as e:  # pylint: disable=broad-except
                 _LOGGER.exception("Unexpected exception: %s", e)
                 errors["base"] = "unknown"
@@ -167,12 +197,19 @@ class HubitatConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class HubitatOptionsFlow(OptionsFlowWithConfigEntry):
+class HubitatOptionsFlow(OptionsFlow):
     """Handle an options flow for Hubitat."""
 
     def __init__(self, config_entry: ConfigEntry):
         """Initialize an options flow."""
-        super().__init__(config_entry)
+        # The config_entry property is provided by Home Assistant once the flow
+        # is running; only a working copy of the options is kept here.
+        self._options: dict[str, Any] = deepcopy(dict(config_entry.options))
+
+    @property
+    def options(self) -> dict[str, Any]:
+        """Return the options being edited."""
+        return self._options
 
     async def async_step_init(
         self, _user_input: dict[str, Any] | None = None
@@ -190,6 +227,7 @@ class HubitatOptionsFlow(OptionsFlowWithConfigEntry):
         _LOGGER.debug("Setting up entry with user input: %s", user_input)
 
         if user_input is not None:
+            user_input = _flatten_sections(user_input)
             try:
                 # Use new app_id/token if provided, otherwise fall back to existing
                 app_id = user_input.get(H_CONF_APP_ID) or entry.data.get(H_CONF_APP_ID)
@@ -202,17 +240,23 @@ class HubitatOptionsFlow(OptionsFlowWithConfigEntry):
                     H_CONF_APP_ID: app_id,
                     CONF_ACCESS_TOKEN: access_token,
                     H_CONF_SERVER_PORT: user_input.get(H_CONF_SERVER_PORT),
+                    H_CONF_EVENT_URL: user_input.get(H_CONF_EVENT_URL),
                     H_CONF_SERVER_URL: user_input.get(H_CONF_SERVER_URL),
+                    H_CONF_USE_EVENT_SERVER: user_input.get(H_CONF_USE_EVENT_SERVER),
                     H_CONF_SERVER_SSL_CERT: user_input.get(H_CONF_SERVER_SSL_CERT),
                     H_CONF_SERVER_SSL_KEY: user_input.get(H_CONF_SERVER_SSL_KEY),
                     H_CONF_SYNC_AREAS: user_input.get(H_CONF_SYNC_AREAS),
                     H_CONF_SYNC_DEVICES: user_input.get(H_CONF_SYNC_DEVICES),
                 }
 
-                _ = await _validate_input(check_input)
+                _ = await _validate_input(check_input, self.hass)
                 self.options[CONF_HOST] = user_input[CONF_HOST]
                 self.options[H_CONF_SERVER_PORT] = user_input.get(H_CONF_SERVER_PORT)
+                self.options[H_CONF_EVENT_URL] = user_input.get(H_CONF_EVENT_URL)
                 self.options[H_CONF_SERVER_URL] = user_input.get(H_CONF_SERVER_URL)
+                self.options[H_CONF_USE_EVENT_SERVER] = bool(
+                    user_input.get(H_CONF_USE_EVENT_SERVER)
+                )
                 self.options[H_CONF_SERVER_SSL_CERT] = user_input.get(
                     H_CONF_SERVER_SSL_CERT
                 )
@@ -247,6 +291,10 @@ class HubitatOptionsFlow(OptionsFlowWithConfigEntry):
             except vol.Invalid:
                 _LOGGER.exception("Invalid event URL")
                 errors["base"] = "invalid_event_url"
+            except CloudRequiresWebhook:
+                errors["base"] = "cloud_requires_webhook"
+            except NoPublicUrl:
+                errors["base"] = "no_public_url"
             except Exception:  # pylint: disable=broad-except
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
@@ -255,6 +303,12 @@ class HubitatOptionsFlow(OptionsFlowWithConfigEntry):
             form_errors = None
         else:
             form_errors = errors
+        use_event_server = bool(
+            entry.options.get(
+                H_CONF_USE_EVENT_SERVER,
+                entry.data.get(H_CONF_USE_EVENT_SERVER, False),
+            )
+        )
         return self.async_show_form(
             step_id=ConfigStep.USER,
             data_schema=vol.Schema(
@@ -284,45 +338,65 @@ class HubitatOptionsFlow(OptionsFlowWithConfigEntry):
                         },
                     ): str,
                     vol.Optional(
-                        H_CONF_SERVER_URL,
+                        H_CONF_EVENT_URL,
                         description={
                             "suggested_value": entry.options.get(
-                                H_CONF_SERVER_URL,
-                                entry.data.get(H_CONF_SERVER_URL),
+                                H_CONF_EVENT_URL,
+                                entry.data.get(H_CONF_EVENT_URL),
                             )
                             or ""
                         },
                     ): str,
-                    vol.Optional(
-                        H_CONF_SERVER_PORT,
-                        description={
-                            "suggested_value": entry.options.get(
-                                H_CONF_SERVER_PORT,
-                                entry.data.get(H_CONF_SERVER_PORT),
-                            )
-                            or ""
-                        },
-                    ): int,
-                    vol.Optional(
-                        H_CONF_SERVER_SSL_CERT,
-                        description={
-                            "suggested_value": entry.options.get(
-                                H_CONF_SERVER_SSL_CERT,
-                                entry.data.get(H_CONF_SERVER_SSL_CERT),
-                            )
-                            or ""
-                        },
-                    ): str,
-                    vol.Optional(
-                        H_CONF_SERVER_SSL_KEY,
-                        description={
-                            "suggested_value": entry.options.get(
-                                H_CONF_SERVER_SSL_KEY,
-                                entry.data.get(H_CONF_SERVER_SSL_KEY),
-                            )
-                            or ""
-                        },
-                    ): str,
+                    vol.Optional(H_SECTION_EVENT_SERVER, default={}): section(
+                        vol.Schema(
+                            {
+                                vol.Optional(
+                                    H_CONF_USE_EVENT_SERVER, default=use_event_server
+                                ): bool,
+                                vol.Optional(
+                                    H_CONF_SERVER_URL,
+                                    description={
+                                        "suggested_value": entry.options.get(
+                                            H_CONF_SERVER_URL,
+                                            entry.data.get(H_CONF_SERVER_URL),
+                                        )
+                                        or ""
+                                    },
+                                ): str,
+                                vol.Optional(
+                                    H_CONF_SERVER_PORT,
+                                    description={
+                                        "suggested_value": entry.options.get(
+                                            H_CONF_SERVER_PORT,
+                                            entry.data.get(H_CONF_SERVER_PORT),
+                                        )
+                                        or ""
+                                    },
+                                ): int,
+                                vol.Optional(
+                                    H_CONF_SERVER_SSL_CERT,
+                                    description={
+                                        "suggested_value": entry.options.get(
+                                            H_CONF_SERVER_SSL_CERT,
+                                            entry.data.get(H_CONF_SERVER_SSL_CERT),
+                                        )
+                                        or ""
+                                    },
+                                ): str,
+                                vol.Optional(
+                                    H_CONF_SERVER_SSL_KEY,
+                                    description={
+                                        "suggested_value": entry.options.get(
+                                            H_CONF_SERVER_SSL_KEY,
+                                            entry.data.get(H_CONF_SERVER_SSL_KEY),
+                                        )
+                                        or ""
+                                    },
+                                ): str,
+                            }
+                        ),
+                        {"collapsed": not use_event_server},
+                    ),
                     _temperature_unit_option(entry): SelectSelector(
                         SelectSelectorConfig(
                             options=[TEMP_F, TEMP_C],
@@ -365,12 +439,22 @@ class HubitatOptionsFlow(OptionsFlowWithConfigEntry):
         return self.async_create_entry(title="", data=self.options)
 
 
+class CloudRequiresWebhook(Exception):
+    """A hub accessed through the Hubitat cloud can't use the event server."""
+
+
+class NoPublicUrl(Exception):
+    """A hub accessed through the Hubitat cloud has no way to reach HA."""
+
+
 class ValidatedInput(TypedDict):
     label: str
     hub: HubitatHub
 
 
-async def _validate_input(user_input: dict[str, Any]) -> ValidatedInput:
+async def _validate_input(
+    user_input: dict[str, Any], hass: HomeAssistant | None = None
+) -> ValidatedInput:
     """Validate that the user input can create a working connection."""
 
     # data has the keys from CONFIG_SCHEMA with values provided by the user.
@@ -378,12 +462,23 @@ async def _validate_input(user_input: dict[str, Any]) -> ValidatedInput:
     app_id = cast(str, user_input[H_CONF_APP_ID])
     token = cast(str, user_input[CONF_ACCESS_TOKEN])
     port: int | None = user_input.get(H_CONF_SERVER_PORT)
-    event_url: str | None = user_input.get(H_CONF_SERVER_URL)
+    # The base URL the hub uses to reach HA's webhook
+    event_url: str | None = user_input.get(H_CONF_EVENT_URL)
+    # The full URL the hub uses to reach the legacy event server
+    server_url: str | None = user_input.get(H_CONF_SERVER_URL)
 
     if event_url:
         event_url = cv.url(event_url)
+    if server_url:
+        server_url = cv.url(server_url)
 
-    hub = HubitatHub(host, app_id, token, port=port, event_url=event_url)
+    if is_cloud_host(host):
+        if user_input.get(H_CONF_USE_EVENT_SERVER):
+            raise CloudRequiresWebhook()
+        if hass is not None and not can_deliver_cloud_events(hass, event_url):
+            raise NoPublicUrl()
+
+    hub = HubitatHub(host, app_id, token, port=port, event_url=server_url)
     await hub.check_config()
 
     return {"label": f"Hubitat ({get_hub_short_id(hub)})", "hub": hub}

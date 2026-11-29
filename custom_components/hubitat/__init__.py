@@ -11,6 +11,7 @@ from custom_components.hubitat.services import (
     async_register_services,
     async_remove_services,
 )
+from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ACCESS_TOKEN, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant
@@ -18,12 +19,20 @@ from homeassistant.core import Event, HomeAssistant
 from .compat import vol
 from .const import (
     DOMAIN,
+    H_CONF_EVENT_URL,
     H_CONF_HUB_ID,
     H_CONF_HUBITAT_EVENT,
     H_CONF_LEGACY_LIGHT_NAME_HEURISTIC,
+    H_CONF_SERVER_PORT,
+    H_CONF_SERVER_SSL_CERT,
+    H_CONF_SERVER_SSL_KEY,
+    H_CONF_SERVER_URL,
+    H_CONF_USE_EVENT_SERVER,
+    H_CONF_WEBHOOK_ID,
     PLATFORMS,
     Platform,
 )
+from .event_delivery import async_delete_cloudhook
 from .hub import Hub, get_domain_data, get_hub
 from .hubitatmaker.error import (
     ConnectionError as HubitatConnectionError,
@@ -53,6 +62,7 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
     _LOGGER.debug("Migrating config entry from version %s", config_entry.version)
 
     new_data = {**config_entry.data}
+    new_options = {**config_entry.options}
     version = config_entry.version
     minor_version = config_entry.minor_version
     unique_id: str | None = None
@@ -75,13 +85,44 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
         new_data[H_CONF_LEGACY_LIGHT_NAME_HEURISTIC] = True
         minor_version = 2
 
+    if minor_version < 3:
+        # Deliver events through a Home Assistant webhook. Entries that customized
+        # the event server keep using it, since their setup may depend on it
+        # (port mappings, tunnels, SSL certificates).
+        new_data[H_CONF_WEBHOOK_ID] = webhook.async_generate_id()
+        new_data[H_CONF_USE_EVENT_SERVER] = any(
+            config_entry.options.get(key, config_entry.data.get(key))
+            for key in (
+                H_CONF_SERVER_URL,
+                H_CONF_SERVER_PORT,
+                H_CONF_SERVER_SSL_CERT,
+                H_CONF_SERVER_SSL_KEY,
+            )
+        )
+        minor_version = 3
+
+    if minor_version < 4:
+        # Webhook-mode entries created by pre-release 0.12 builds stored the
+        # webhook base URL under server_url, which now only holds the legacy event
+        # server URL. Move it to event_url so the override still applies.
+        use_event_server = new_options.get(
+            H_CONF_USE_EVENT_SERVER, new_data.get(H_CONF_USE_EVENT_SERVER)
+        )
+        if new_data.get(H_CONF_WEBHOOK_ID) and not use_event_server:
+            for store in (new_data, new_options):
+                if store.get(H_CONF_SERVER_URL) and not store.get(H_CONF_EVENT_URL):
+                    store[H_CONF_EVENT_URL] = store.pop(H_CONF_SERVER_URL)
+        minor_version = 4
+
     if (
         new_data != config_entry.data
+        or new_options != config_entry.options
         or version != config_entry.version
         or minor_version != config_entry.minor_version
     ):
         update_kwargs: dict[str, Any] = {
             "data": new_data,
+            "options": new_options,
             "version": version,
             "minor_version": minor_version,
         }
@@ -111,6 +152,11 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         config_entry, _HUB_STATUS_PLATFORMS
     )
     hub.mark_platforms_setup(_HUB_STATUS_PLATFORMS)
+    hub.async_register_webhook()
+    webhook_id = hub.webhook_id
+    if webhook_id is not None and not hub.uses_cloudhook:
+        # The entry may have used a cloudhook before its settings changed
+        await async_delete_cloudhook(hass, webhook_id)
 
     async_register_services(hass, config_entry)
 
@@ -180,6 +226,13 @@ async def _cancel_connect_task(hub: Hub) -> None:
     _ = task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await task
+
+
+async def async_remove_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+    """Clean up when a config entry is removed."""
+    webhook_id: str | None = config_entry.data.get(H_CONF_WEBHOOK_ID)
+    if webhook_id:
+        await async_delete_cloudhook(hass, webhook_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:

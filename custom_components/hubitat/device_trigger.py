@@ -5,7 +5,6 @@ from itertools import chain
 from json import loads
 from typing import Any, Callable, cast
 
-from custom_components.hubitat.util import get_hubitat_device_id
 from homeassistant.components.device_automation import (
     DEVICE_TRIGGER_BASE_SCHEMA,
 )
@@ -43,12 +42,12 @@ from .const import (
     TRIGGER_BUTTONS,
     TRIGGER_CAPABILITIES,
 )
+from .error import DeviceError
 from .helpers import (
-    are_config_entries_loaded,
     get_device_entry_by_device_id,
     get_hub_for_device,
 )
-from .hub import Hub
+from .hub import Hub, get_domain_data
 from .hubitatmaker import Device, DeviceAttribute, DeviceCapability
 
 TRIGGER_TYPES = tuple([v.conf for v in TRIGGER_CAPABILITIES.values()])
@@ -75,22 +74,23 @@ async def async_validate_trigger_config(
     # Voluptuous returns unknown types, so we assert the expected type
     validated_config = cast(dict[str, Any], TRIGGER_SCHEMA(config))
     device_id = cast(str, validated_config[CONF_DEVICE_ID])
-    device = get_device_entry_by_device_id(hass, device_id)
+    hubitat_id, hub = resolve_trigger_target(hass, device_id)
 
-    if are_config_entries_loaded(hass, device.id):
-        hubitat_device = get_hubitat_device(hass, device.id)
-        if hubitat_device:
-            types = get_trigger_types(hubitat_device.device)
-            trigger_type = cast(str, validated_config[CONF_TYPE])
-            if trigger_type not in types:
-                _LOGGER.warning("Device doesn't support '%s'", trigger_type)
-                raise InvalidDeviceAutomationConfig
+    # The hub connects in the background, so its devices may not be loaded
+    # yet. Only check capabilities once they are.
+    hubitat_device = hub.devices.get(hubitat_id) if hub.is_connected else None
+    if hubitat_device:
+        types = get_trigger_types(hubitat_device)
+        trigger_type = cast(str, validated_config[CONF_TYPE])
+        if trigger_type not in types:
+            _LOGGER.warning("Device doesn't support '%s'", trigger_type)
+            raise InvalidDeviceAutomationConfig
 
-            trigger_subtype = cast(str | None, validated_config.get(H_CONF_SUBTYPE))
-            if trigger_subtype:
-                subtypes = get_trigger_subtypes(hubitat_device.device, trigger_type)
-                if not subtypes or trigger_subtype not in subtypes:
-                    _LOGGER.warning("Device doesn't support '%s'", trigger_subtype)
+        trigger_subtype = cast(str | None, validated_config.get(H_CONF_SUBTYPE))
+        if trigger_subtype:
+            subtypes = get_trigger_subtypes(hubitat_device, trigger_type)
+            if not subtypes or trigger_subtype not in subtypes:
+                _LOGGER.warning("Device doesn't support '%s'", trigger_subtype)
 
     return validated_config
 
@@ -143,16 +143,28 @@ async def async_attach_trigger(
     """Attach a trigger."""
 
     device_id = cast(str, config[CONF_DEVICE_ID])
-    hubitat_device = get_hubitat_device(hass, device_id)
-    if hubitat_device is None:
-        _LOGGER.warning("Could not find Hubitat device for ID %s", device_id)
+
+    # Resolve IDs from the device registry rather than requiring the hub's
+    # devices to be loaded. The hub connects in the background, so automations
+    # may attach before its devices have loaded.
+    hubitat_id, hub = resolve_trigger_target(hass, device_id)
+
+    # Once the hub has loaded its devices, reject devices it no longer exports
+    # so a stale trigger fails visibly instead of never firing.
+    if hub.is_connected and hubitat_id not in hub.devices:
+        _LOGGER.warning(
+            "Hubitat device %s (%s) is not exported by hub %s",
+            hubitat_id,
+            device_id,
+            hub.id,
+        )
         raise InvalidDeviceAutomationConfig
 
     # Event data should match up to the data a hubitat_event event would
     # contain
     event_data: dict[str, Any] = {
-        ATTR_DEVICE_ID: hubitat_device.device.id,
-        ATTR_HUB: hubitat_device.hub.id,
+        ATTR_DEVICE_ID: hubitat_id,
+        ATTR_HUB: hub.id,
         ATTR_ATTRIBUTE: config[CONF_TYPE],
     }
     if H_CONF_SUBTYPE in config:
@@ -194,20 +206,61 @@ class DeviceWrapper:
         return self._hub
 
 
+def resolve_trigger_target(hass: HomeAssistant, device_id: str) -> tuple[str, Hub]:
+    """Return the Hubitat device ID and hub for a Home Assistant device ID.
+
+    Both values come from the same device registry identifier, so they always
+    belong together, and neither requires the hub to have loaded its devices.
+    Raises InvalidDeviceAutomationConfig if the device can't be resolved.
+    """
+    try:
+        device = get_device_entry_by_device_id(hass, device_id)
+    except DeviceError as e:
+        _LOGGER.warning("Could not find device for ID %s: %s", device_id, e)
+        raise InvalidDeviceAutomationConfig from e
+
+    hubs = {hub.id: hub for hub in get_domain_data(hass).values()}
+
+    for id_set in device.identifiers:
+        if id_set[0] != DOMAIN:
+            continue
+
+        parts = cast(tuple[str, ...], id_set)
+        if len(parts) == 3:
+            # Devices created by v0.7.2b1 use (domain, hub_id, device_id)
+            hub_id, hubitat_id = parts[1], parts[2]
+        else:
+            hub_id, sep, hubitat_id = parts[1].partition(":")
+            if not sep:
+                # Legacy identifiers hold only the bare Hubitat device ID
+                hub = get_hub_for_device(hass, device)
+                if hub:
+                    return parts[1], hub
+                continue
+
+        hub = hubs.get(hub_id)
+        if hub:
+            return hubitat_id, hub
+
+    _LOGGER.warning("No Hubitat hub is associated with %s", device_id)
+    raise InvalidDeviceAutomationConfig
+
+
 def get_hubitat_device(hass: HomeAssistant, device_id: str) -> DeviceWrapper | None:
     """Return a Hubitat device for a given Home Assistant device ID."""
-    device = get_device_entry_by_device_id(hass, device_id)
-    hubitat_id = get_hubitat_device_id(device)
-
-    hub = get_hub_for_device(hass, device)
-    if not hub:
-        _LOGGER.warning(f"No Hubitat hub is associated with {device_id}")
-        return None
-    if hub.devices.get(hubitat_id) is None:
-        _LOGGER.warning(f"Invalid Hubitat ID for device {device_id}")
+    try:
+        hubitat_id, hub = resolve_trigger_target(hass, device_id)
+    except InvalidDeviceAutomationConfig:
         return None
 
-    return DeviceWrapper(hub.devices[hubitat_id], hub)
+    device = hub.devices.get(hubitat_id)
+    if device is None:
+        # Before the hub connects, its devices simply haven't loaded yet
+        if hub.is_connected:
+            _LOGGER.warning(f"Invalid Hubitat ID for device {device_id}")
+        return None
+
+    return DeviceWrapper(device, hub)
 
 
 def get_trigger_types(device: Device) -> list[str]:
