@@ -190,6 +190,7 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
     async def async_update(self) -> None:
         """Fetch new data for this device."""
         await self._hub.refresh_device(self.device_id)
+        self.load_state()
 
     async def send_command(self, command: str, *args: float | str | None) -> None:
         """Send a command to this device."""
