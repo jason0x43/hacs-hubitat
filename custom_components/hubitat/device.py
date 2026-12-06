@@ -192,6 +192,17 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
         await self._hub.refresh_device(self.device_id)
         self.load_state()
 
+        # The refresh updated the device that this entity shares with the
+        # device's other entities, so reload those too. Home Assistant writes
+        # this entity's state itself when the update finishes.
+        for entity in self._hub.entities:
+            if (
+                entity is not self
+                and isinstance(entity, HubitatEntity)
+                and entity.device_id == self.device_id
+            ):
+                entity.reload_state()
+
     async def send_command(self, command: str, *args: float | str | None) -> None:
         """Send a command to this device."""
         arg = ",".join([str(a) for a in args]) if args else None
@@ -206,7 +217,18 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
         device and tell HA that the state has updated.
         """
         _LOGGER.debug(f"handling event for {self} ({self.name}, {self.__class__})")
-        if self.enabled:
+        self.reload_state()
+
+    def reload_state(self) -> None:
+        """
+        Reload the entity state from the underlying device.
+
+        If this entity is enabled and in Home Assistant, reload its state and
+        tell HA that the state has updated.
+        """
+        # Entities that Home Assistant didn't add, such as disabled ones, have
+        # no hass to write state to.
+        if self.enabled and getattr(self, "hass", None) is not None:
             self.load_state()
             self.async_schedule_update_ha_state()
 
@@ -222,7 +244,7 @@ class HubitatEventEmitter(HubitatBase):
         dreg = device_registry.async_get(self._hub.hass)
         _ = dreg.async_get_or_create(
             config_entry_id=entry.entry_id,
-            **get_device_info(self._hub, self._device),
+            **get_device_info_fields(self._hub, self._device),
         )
         _LOGGER.debug("Created device for %s", self)
 
@@ -236,6 +258,17 @@ def get_device_info(hub: Hub, device: Device) -> device_registry.DeviceInfo:
     """Return the device info."""
     # DeviceInfo is a TypedDict before Home Assistant 2026.11 and a dataclass
     # after, so it is built from keyword arguments, which both accept.
+    return device_registry.DeviceInfo(**get_device_info_fields(hub, device))
+
+
+def get_device_info_fields(hub: Hub, device: Device) -> dict[str, Any]:
+    """
+    Return the device info fields as a plain dict.
+
+    These can be passed as keyword arguments to the device registry. A
+    DeviceInfo shouldn't be unpacked for that, because unpacking a dataclass
+    DeviceInfo is deprecated.
+    """
     fields: dict[str, Any] = {"identifiers": get_device_identifiers(hub.id, device.id)}
 
     # if this entity's device isn't the hub, link it to the hub
@@ -264,4 +297,4 @@ def get_device_info(hub: Hub, device: Device) -> device_registry.DeviceInfo:
         fields["model"] = device.type
         fields["manufacturer"] = "Hubitat"
 
-    return device_registry.DeviceInfo(**fields)
+    return fields
