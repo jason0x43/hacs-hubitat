@@ -122,6 +122,16 @@
 							"server_ssl_cert": "Absolute path to a certificate (e.g., /config/ssl/cert.pem)",
 							"server_ssl_key": "Absolute path to a key (e.g., /config/ssl/key.pem)"
 						}
+					},
+					"device_type_override_section": {
+						"name": "Device type overrides",
+						"description": "Light and switch overrides saved by an earlier version of this integration. Each device is listed with the type it's overridden to.",
+						"data": {
+							"clear_device_type_overrides": "Clear overrides"
+						},
+						"data_description": {
+							"clear_device_type_overrides": "Selected devices go back to their default type. Their overridden entities are removed and recreated as the default type."
+						}
 					}
 				}
 			}

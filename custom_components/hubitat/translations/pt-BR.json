@@ -104,6 +104,16 @@
                             "server_ssl_cert": "Caminho absoluto para um certificado (por exemplo, /config/ssl/cert.pem)",
                             "server_ssl_key": "Caminho absoluto para uma chave (por exemplo, /config/ssl/key.pem)"
                         }
+                    },
+                    "device_type_override_section": {
+                        "name": "Substituições de tipo de dispositivo",
+                        "description": "Substituições de luz e interruptor salvas por uma versão anterior da integração. Cada dispositivo aparece com o tipo para o qual foi substituído.",
+                        "data": {
+                            "clear_device_type_overrides": "Limpar substituições"
+                        },
+                        "data_description": {
+                            "clear_device_type_overrides": "Os dispositivos selecionados voltam ao tipo padrão. As entidades substituídas são removidas e recriadas com o tipo padrão."
+                        }
                     }
                 }
             }

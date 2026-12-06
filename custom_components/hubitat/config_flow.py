@@ -19,7 +19,9 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
+from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -29,6 +31,8 @@ from .compat import vol
 from .const import (
     DOMAIN,
     H_CONF_APP_ID,
+    H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES,
+    H_CONF_DEVICE_TYPE_OVERRIDES,
     H_CONF_EVENT_URL,
     H_CONF_HUB_ID,
     H_CONF_LEGACY_LIGHT_NAME_HEURISTIC,
@@ -40,6 +44,7 @@ from .const import (
     H_CONF_SYNC_DEVICES,
     H_CONF_USE_EVENT_SERVER,
     H_CONF_WEBHOOK_ID,
+    H_SECTION_DEVICE_TYPE_OVERRIDES,
     H_SECTION_EVENT_SERVER,
     TEMP_C,
     TEMP_F,
@@ -53,7 +58,7 @@ from .hubitatmaker import (
     InvalidToken,
     RequestError,
 )
-from .util import get_hub_short_id
+from .util import get_device_identifiers, get_device_overrides, get_hub_short_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -96,8 +101,14 @@ def _flatten_sections(user_input: dict[str, Any]) -> dict[str, Any]:
     the form groups them.
     """
     data = dict(user_input)
-    data.update(data.pop(H_SECTION_EVENT_SERVER, None) or {})
+    for section_key in (H_SECTION_EVENT_SERVER, H_SECTION_DEVICE_TYPE_OVERRIDES):
+        data.update(data.pop(section_key, None) or {})
     return data
+
+
+def _entry_hub_id(entry: ConfigEntry) -> str:
+    """Return the hub ID used in an entry's device and entity IDs."""
+    return cast(str, entry.data.get(H_CONF_HUB_ID) or entry.data[CONF_ACCESS_TOKEN][:8])
 
 
 def _temperature_unit_option(entry: ConfigEntry) -> vol.Marker:
@@ -275,6 +286,11 @@ class HubitatOptionsFlow(OptionsFlow):
                 if user_input.get(CONF_ACCESS_TOKEN):
                     self.options[CONF_ACCESS_TOKEN] = user_input[CONF_ACCESS_TOKEN]
 
+                if user_input.get(H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES):
+                    self._clear_device_type_overrides(
+                        user_input[H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES]
+                    )
+
                 return self._async_create_entry()
             except ConnectionError:
                 _LOGGER.exception("Connection error")
@@ -303,6 +319,26 @@ class HubitatOptionsFlow(OptionsFlow):
             form_errors = None
         else:
             form_errors = errors
+        overrides_section: dict[vol.Marker, Any] = {}
+        if override_options := self._device_type_override_options():
+            overrides_section[
+                vol.Optional(H_SECTION_DEVICE_TYPE_OVERRIDES, default={})
+            ] = section(
+                vol.Schema(
+                    {
+                        vol.Optional(
+                            H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES, default=[]
+                        ): SelectSelector(
+                            SelectSelectorConfig(
+                                options=override_options,
+                                multiple=True,
+                                mode=SelectSelectorMode.LIST,
+                            )
+                        ),
+                    }
+                ),
+                {"collapsed": True},
+            )
         use_event_server = bool(
             entry.options.get(
                 H_CONF_USE_EVENT_SERVER,
@@ -419,10 +455,68 @@ class HubitatOptionsFlow(OptionsFlow):
                         )
                         or False,
                     ): bool,
+                    **overrides_section,
                 }
             ),
             errors=form_errors,
         )
+
+    def _device_type_override_options(self) -> list[SelectOptionDict]:
+        """Return a choice for each saved device type override.
+
+        Each choice is labeled with the device's name and the type it's
+        overridden to, such as "Kitchen dimmer (switch)".
+        """
+        entry = self.config_entry
+        overrides = get_device_overrides(entry)
+        if not overrides:
+            return []
+
+        hub_id = _entry_hub_id(entry)
+        dreg = device_registry.async_get(self.hass)
+        options: list[SelectOptionDict] = []
+
+        for device_id, platform in overrides.items():
+            device = dreg.async_get_device(
+                identifiers=get_device_identifiers(hub_id, device_id)
+            )
+            name = (device and (device.name_by_user or device.name)) or (
+                f"Device {device_id}"
+            )
+            options.append(
+                SelectOptionDict(value=device_id, label=f"{name} ({platform})")
+            )
+
+        return sorted(options, key=lambda option: option["label"].casefold())
+
+    def _clear_device_type_overrides(self, device_ids: list[str]) -> None:
+        """Remove device type overrides and the entities they created.
+
+        Overrides could only be set by older versions of the integration, which
+        offered "light" and "switch" overrides. Removing the overridden entities
+        lets each device come back as its default entity when the entry reloads.
+        """
+        entry = self.config_entry
+        overrides = dict(get_device_overrides(entry))
+        hub_id = _entry_hub_id(entry)
+        ereg = entity_registry.async_get(self.hass)
+
+        for device_id in device_ids:
+            platform = overrides.pop(device_id, None)
+            if platform is None:
+                continue
+            entity_id = ereg.async_get_entity_id(
+                platform, DOMAIN, f"{hub_id}::{device_id}::{platform}"
+            )
+            if entity_id is not None:
+                ereg.async_remove(entity_id)
+                _LOGGER.debug("Removed overridden entity %s", entity_id)
+            _LOGGER.debug("Cleared %s override for device %s", platform, device_id)
+
+        if overrides:
+            self.options[H_CONF_DEVICE_TYPE_OVERRIDES] = overrides
+        else:
+            _ = self.options.pop(H_CONF_DEVICE_TYPE_OVERRIDES, None)
 
     def _async_create_entry(self) -> ConfigFlowResult:
         """Update connection data and create the options entry."""

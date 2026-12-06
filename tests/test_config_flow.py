@@ -719,3 +719,209 @@ async def test_options_flow_stores_section_values_at_top_level() -> None:
     assert H_SECTION_EVENT_SERVER not in data
     assert data[H_CONF_USE_EVENT_SERVER] is True
     assert data[H_CONF_SERVER_PORT] == 12345
+
+
+def _override_section_key(schema: vol.Schema) -> vol.Marker | None:
+    from custom_components.hubitat.const import H_SECTION_DEVICE_TYPE_OVERRIDES
+
+    return next(
+        (key for key in schema.schema if key.schema == H_SECTION_DEVICE_TYPE_OVERRIDES),
+        None,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_overrides", [False, True])
+async def test_options_show_override_section_only_when_saved(
+    has_overrides: bool,
+) -> None:
+    from custom_components.hubitat.config_flow import HubitatOptionsFlow
+    from custom_components.hubitat.const import (
+        DOMAIN,
+        H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES,
+        H_CONF_DEVICE_TYPE_OVERRIDES,
+    )
+
+    entry = Mock()
+    entry.data = {
+        CONF_HOST: "hub.local",
+        H_CONF_APP_ID: "123",
+        CONF_ACCESS_TOKEN: "token",
+        H_CONF_HUB_ID: "abc12345",
+    }
+    entry.options = (
+        {H_CONF_DEVICE_TYPE_OVERRIDES: {"6": "switch", "7": "light", "8": "light"}}
+        if has_overrides
+        else {}
+    )
+    flow = HubitatOptionsFlow(entry)
+    flow.hass = Mock()
+
+    def device_entry(name: str, name_by_user: str | None = None) -> Mock:
+        # Mock(name=...) names the mock itself, so set the attribute afterward.
+        device = Mock(name_by_user=name_by_user)
+        device.name = name
+        return device
+
+    devices = {
+        (DOMAIN, "abc12345:6"): device_entry("Kitchen dimmer"),
+        (DOMAIN, "abc12345:7"): device_entry("Plug", name_by_user="Porch lamp"),
+    }
+    dreg = Mock()
+    dreg.async_get_device.side_effect = lambda identifiers: devices.get(
+        next(iter(identifiers))
+    )
+
+    with (
+        patch(
+            "custom_components.hubitat.config_flow.device_registry.async_get",
+            return_value=dreg,
+        ),
+        patch.object(
+            HubitatOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ),
+        patch.object(flow, "async_show_form") as show_form,
+    ):
+        _ = await flow.async_step_user()
+
+    schema = show_form.call_args.kwargs["data_schema"]
+    section_key = _override_section_key(schema)
+    if not has_overrides:
+        assert section_key is None
+        return
+
+    assert section_key is not None
+    overrides = schema.schema[section_key]
+    assert overrides.options["collapsed"] is True
+    assert overrides.schema({})[H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES] == []
+
+    selector_key = next(iter(overrides.schema.schema))
+    selector = overrides.schema.schema[selector_key]
+    assert isinstance(selector, SelectSelector)
+    assert selector.config["multiple"] is True
+    assert selector.config["options"] == [
+        {"value": "8", "label": "Device 8 (light)"},
+        {"value": "6", "label": "Kitchen dimmer (switch)"},
+        {"value": "7", "label": "Porch lamp (light)"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_options_clear_selected_overrides_and_their_entities() -> None:
+    from custom_components.hubitat.config_flow import HubitatOptionsFlow
+    from custom_components.hubitat.const import (
+        DOMAIN,
+        H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES,
+        H_CONF_DEVICE_TYPE_OVERRIDES,
+        H_SECTION_DEVICE_TYPE_OVERRIDES,
+    )
+
+    entry = Mock()
+    entry.data = {
+        CONF_HOST: "hub.local",
+        H_CONF_APP_ID: "123",
+        CONF_ACCESS_TOKEN: "token",
+        H_CONF_HUB_ID: "abc12345",
+    }
+    entry.options = {
+        H_CONF_DEVICE_TYPE_OVERRIDES: {"6": "switch", "7": "light", "8": "switch"}
+    }
+    flow = HubitatOptionsFlow(entry)
+    flow.hass = Mock()
+
+    registered = {
+        ("switch", "abc12345::6::switch"): "switch.dimmer",
+        ("light", "abc12345::7::light"): None,
+    }
+    ereg = Mock()
+    ereg.async_get_entity_id.side_effect = lambda domain, platform, unique_id: (
+        registered.get((domain, unique_id)) if platform == DOMAIN else None
+    )
+
+    with (
+        patch("custom_components.hubitat.config_flow._validate_input", AsyncMock()),
+        patch(
+            "custom_components.hubitat.config_flow.entity_registry.async_get",
+            return_value=ereg,
+        ),
+        patch.object(
+            HubitatOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ),
+        patch.object(
+            flow, "async_create_entry", return_value={"type": "create_entry"}
+        ) as create_entry,
+    ):
+        _ = await flow.async_step_user(
+            {
+                CONF_HOST: "hub.local",
+                H_SECTION_DEVICE_TYPE_OVERRIDES: {
+                    H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES: ["6", "7"]
+                },
+            }
+        )
+
+    ereg.async_remove.assert_called_once_with("switch.dimmer")
+    data = create_entry.call_args.kwargs["data"]
+    assert data[H_CONF_DEVICE_TYPE_OVERRIDES] == {"8": "switch"}
+    assert H_SECTION_DEVICE_TYPE_OVERRIDES not in data
+    assert H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES not in data
+    assert entry.options[H_CONF_DEVICE_TYPE_OVERRIDES] == {
+        "6": "switch",
+        "7": "light",
+        "8": "switch",
+    }
+
+
+@pytest.mark.asyncio
+async def test_options_clearing_every_override_removes_the_option() -> None:
+    from custom_components.hubitat.config_flow import HubitatOptionsFlow
+    from custom_components.hubitat.const import (
+        H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES,
+        H_CONF_DEVICE_TYPE_OVERRIDES,
+        H_SECTION_DEVICE_TYPE_OVERRIDES,
+    )
+
+    entry = Mock()
+    entry.data = {CONF_HOST: "hub.local", H_CONF_APP_ID: "123", CONF_ACCESS_TOKEN: "t"}
+    entry.options = {H_CONF_DEVICE_TYPE_OVERRIDES: {"6": "switch"}}
+    flow = HubitatOptionsFlow(entry)
+    flow.hass = Mock()
+    ereg = Mock()
+    ereg.async_get_entity_id.return_value = None
+
+    with (
+        patch("custom_components.hubitat.config_flow._validate_input", AsyncMock()),
+        patch(
+            "custom_components.hubitat.config_flow.entity_registry.async_get",
+            return_value=ereg,
+        ),
+        patch.object(
+            HubitatOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ),
+        patch.object(
+            flow, "async_create_entry", return_value={"type": "create_entry"}
+        ) as create_entry,
+    ):
+        _ = await flow.async_step_user(
+            {
+                CONF_HOST: "hub.local",
+                H_SECTION_DEVICE_TYPE_OVERRIDES: {
+                    H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES: ["6"]
+                },
+            }
+        )
+
+    # The entity's unique ID uses the token-derived hub ID when none is stored.
+    ereg.async_get_entity_id.assert_called_once_with(
+        "switch", "hubitat", "t::6::switch"
+    )
+    assert H_CONF_DEVICE_TYPE_OVERRIDES not in create_entry.call_args.kwargs["data"]
