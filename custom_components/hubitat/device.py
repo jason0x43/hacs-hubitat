@@ -244,7 +244,7 @@ class HubitatEventEmitter(HubitatBase):
         dreg = device_registry.async_get(self._hub.hass)
         _ = dreg.async_get_or_create(
             config_entry_id=entry.entry_id,
-            **get_device_info(self._hub, self._device),
+            **get_device_info_fields(self._hub, self._device),
         )
         _LOGGER.debug("Created device for %s", self)
 
@@ -258,6 +258,17 @@ def get_device_info(hub: Hub, device: Device) -> device_registry.DeviceInfo:
     """Return the device info."""
     # DeviceInfo is a TypedDict before Home Assistant 2026.11 and a dataclass
     # after, so it is built from keyword arguments, which both accept.
+    return device_registry.DeviceInfo(**get_device_info_fields(hub, device))
+
+
+def get_device_info_fields(hub: Hub, device: Device) -> dict[str, Any]:
+    """
+    Return the device info fields as a plain dict.
+
+    These can be passed as keyword arguments to the device registry. A
+    DeviceInfo shouldn't be unpacked for that, because unpacking a dataclass
+    DeviceInfo is deprecated.
+    """
     fields: dict[str, Any] = {"identifiers": get_device_identifiers(hub.id, device.id)}
 
     # if this entity's device isn't the hub, link it to the hub
@@ -286,4 +297,4 @@ def get_device_info(hub: Hub, device: Device) -> device_registry.DeviceInfo:
         fields["model"] = device.type
         fields["manufacturer"] = "Hubitat"
 
-    return device_registry.DeviceInfo(**fields)
+    return fields
