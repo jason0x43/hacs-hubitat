@@ -396,6 +396,44 @@ async def test_update_entity_refreshes_state_from_maker_api(
         await _unload_entry(hass, entry)
 
 
+async def test_update_entity_refreshes_other_entities_of_the_device(
+    hass, fake_hubitat: FakeHubitat
+) -> None:
+    # Give the contact sensor a battery, so its device has two entities.
+    details = fake_hubitat.device_details["6"]
+    details["capabilities"].append("Battery")
+    details["attributes"].append(
+        {"name": "battery", "currentValue": "90", "dataType": "NUMBER"}
+    )
+
+    assert await async_setup_component(hass, "homeassistant", {})
+    entry = await _setup_entry(hass, fake_hubitat)
+    try:
+        contact_entity_id = get_state_entity_id(
+            hass, "binary_sensor", "Office Door Contact"
+        )
+        battery_entity_id = get_state_entity_id(hass, "sensor", "Office Door Battery")
+        assert hass.states.get(contact_entity_id).state == STATE_OFF
+        assert hass.states.get(battery_entity_id).state == "90.0"
+
+        # The device changed on the hub without an event reaching Home Assistant.
+        details["attributes"][0]["currentValue"] = "open"
+        details["attributes"][1]["currentValue"] = "40"
+
+        await hass.services.async_call(
+            "homeassistant",
+            "update_entity",
+            {"entity_id": contact_entity_id},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+
+        assert hass.states.get(contact_entity_id).state == STATE_ON
+        assert hass.states.get(battery_entity_id).state == "40.0"
+    finally:
+        await _unload_entry(hass, entry)
+
+
 async def test_hub_services_send_commands_through_maker_api(
     hass, fake_hubitat: FakeHubitat
 ) -> None:

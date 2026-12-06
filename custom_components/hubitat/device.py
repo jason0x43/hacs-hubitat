@@ -192,6 +192,17 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
         await self._hub.refresh_device(self.device_id)
         self.load_state()
 
+        # The refresh updated the device that this entity shares with the
+        # device's other entities, so reload those too. Home Assistant writes
+        # this entity's state itself when the update finishes.
+        for entity in self._hub.entities:
+            if (
+                entity is not self
+                and isinstance(entity, HubitatEntity)
+                and entity.device_id == self.device_id
+            ):
+                entity.reload_state()
+
     async def send_command(self, command: str, *args: float | str | None) -> None:
         """Send a command to this device."""
         arg = ",".join([str(a) for a in args]) if args else None
@@ -206,7 +217,18 @@ class HubitatEntity(HubitatBase, UpdateableEntity, ABC):
         device and tell HA that the state has updated.
         """
         _LOGGER.debug(f"handling event for {self} ({self.name}, {self.__class__})")
-        if self.enabled:
+        self.reload_state()
+
+    def reload_state(self) -> None:
+        """
+        Reload the entity state from the underlying device.
+
+        If this entity is enabled and in Home Assistant, reload its state and
+        tell HA that the state has updated.
+        """
+        # Entities that Home Assistant didn't add, such as disabled ones, have
+        # no hass to write state to.
+        if self.enabled and getattr(self, "hass", None) is not None:
             self.load_state()
             self.async_schedule_update_ha_state()
 
