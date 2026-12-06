@@ -58,6 +58,7 @@ from .hubitatmaker import (
     InvalidToken,
     RequestError,
 )
+from .switch import SwitchType
 from .util import get_device_identifiers, get_device_overrides, get_hub_short_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -505,12 +506,11 @@ class HubitatOptionsFlow(OptionsFlow):
             platform = overrides.pop(device_id, None)
             if platform is None:
                 continue
-            entity_id = ereg.async_get_entity_id(
-                platform, DOMAIN, f"{hub_id}::{device_id}::{platform}"
-            )
-            if entity_id is not None:
-                ereg.async_remove(entity_id)
-                _LOGGER.debug("Removed overridden entity %s", entity_id)
+            for unique_id in _overridden_entity_unique_ids(hub_id, device_id, platform):
+                entity_id = ereg.async_get_entity_id(platform, DOMAIN, unique_id)
+                if entity_id is not None:
+                    ereg.async_remove(entity_id)
+                    _LOGGER.debug("Removed overridden entity %s", entity_id)
             _LOGGER.debug("Cleared %s override for device %s", platform, device_id)
 
         if overrides:
@@ -531,6 +531,20 @@ class HubitatOptionsFlow(OptionsFlow):
             self.hass.config_entries.async_update_entry(entry, data=new_data)
 
         return self.async_create_entry(title="", data=self.options)
+
+
+def _overridden_entity_unique_ids(
+    hub_id: str, device_id: str, platform: str
+) -> list[str]:
+    """Return the unique IDs an override could have given a device's entity.
+
+    A device overridden to a switch gets a power meter switch instead of a
+    plain one when it can measure power.
+    """
+    unique_id = f"{hub_id}::{device_id}::{platform}"
+    if platform == "switch":
+        return [unique_id, f"{unique_id}::{SwitchType.POWER}"]
+    return [unique_id]
 
 
 class CloudRequiresWebhook(Exception):

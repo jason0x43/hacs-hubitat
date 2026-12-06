@@ -827,7 +827,12 @@ async def test_options_clear_selected_overrides_and_their_entities() -> None:
         H_CONF_HUB_ID: "abc12345",
     }
     entry.options = {
-        H_CONF_DEVICE_TYPE_OVERRIDES: {"6": "switch", "7": "light", "8": "switch"}
+        H_CONF_DEVICE_TYPE_OVERRIDES: {
+            "6": "switch",
+            "7": "light",
+            "8": "switch",
+            "9": "switch",
+        }
     }
     flow = HubitatOptionsFlow(entry)
     flow.hass = Mock()
@@ -835,6 +840,8 @@ async def test_options_clear_selected_overrides_and_their_entities() -> None:
     registered = {
         ("switch", "abc12345::6::switch"): "switch.dimmer",
         ("light", "abc12345::7::light"): None,
+        # A device that measures power gets a power meter switch.
+        ("switch", "abc12345::9::switch::power_meter"): "switch.plug",
     }
     ereg = Mock()
     ereg.async_get_entity_id.side_effect = lambda domain, platform, unique_id: (
@@ -861,12 +868,15 @@ async def test_options_clear_selected_overrides_and_their_entities() -> None:
             {
                 CONF_HOST: "hub.local",
                 H_SECTION_DEVICE_TYPE_OVERRIDES: {
-                    H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES: ["6", "7"]
+                    H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES: ["6", "7", "9"]
                 },
             }
         )
 
-    ereg.async_remove.assert_called_once_with("switch.dimmer")
+    assert [call.args[0] for call in ereg.async_remove.call_args_list] == [
+        "switch.dimmer",
+        "switch.plug",
+    ]
     data = create_entry.call_args.kwargs["data"]
     assert data[H_CONF_DEVICE_TYPE_OVERRIDES] == {"8": "switch"}
     assert H_SECTION_DEVICE_TYPE_OVERRIDES not in data
@@ -875,6 +885,7 @@ async def test_options_clear_selected_overrides_and_their_entities() -> None:
         "6": "switch",
         "7": "light",
         "8": "switch",
+        "9": "switch",
     }
 
 
@@ -921,7 +932,8 @@ async def test_options_clearing_every_override_removes_the_option() -> None:
         )
 
     # The entity's unique ID uses the token-derived hub ID when none is stored.
-    ereg.async_get_entity_id.assert_called_once_with(
-        "switch", "hubitat", "t::6::switch"
-    )
+    assert [call.args for call in ereg.async_get_entity_id.call_args_list] == [
+        ("switch", "hubitat", "t::6::switch"),
+        ("switch", "hubitat", "t::6::switch::power_meter"),
+    ]
     assert H_CONF_DEVICE_TYPE_OVERRIDES not in create_entry.call_args.kwargs["data"]
