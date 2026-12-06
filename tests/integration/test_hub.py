@@ -24,6 +24,7 @@ from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import SERVICE_TURN_ON, STATE_OFF, STATE_ON
 from homeassistant.helpers import area_registry, device_registry, entity_registry
+from homeassistant.setup import async_setup_component
 
 from tests.conftest import FakeHubitat, get_state_entity_id
 
@@ -366,6 +367,31 @@ async def test_legacy_event_server_updates_entity_state(
         await hass.async_block_till_done()
         assert hass.states.get(switch_entity_id).state == STATE_ON
         assert events == []
+    finally:
+        await _unload_entry(hass, entry)
+
+
+async def test_update_entity_refreshes_state_from_maker_api(
+    hass, fake_hubitat: FakeHubitat
+) -> None:
+    assert await async_setup_component(hass, "homeassistant", {})
+    entry = await _setup_entry(hass, fake_hubitat)
+    try:
+        switch_entity_id = get_state_entity_id(hass, "switch", "Loft Fan")
+        assert hass.states.get(switch_entity_id).state == STATE_OFF
+
+        # The device changed on the hub without an event reaching Home Assistant.
+        fake_hubitat.device_details["176"]["attributes"][0]["currentValue"] = "on"
+
+        await hass.services.async_call(
+            "homeassistant",
+            "update_entity",
+            {"entity_id": switch_entity_id},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+
+        assert hass.states.get(switch_entity_id).state == STATE_ON
     finally:
         await _unload_entry(hass, entry)
 
