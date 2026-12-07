@@ -102,6 +102,16 @@
                             "server_ssl_cert": "Chemin absolu vers un certificat (par exemple, /config/ssl/cert.pem)",
                             "server_ssl_key": "Chemin absolu vers une clé (par exemple, /config/ssl/key.pem)"
                         }
+                    },
+                    "device_type_override_section": {
+                        "name": "Remplacements de type d’appareil",
+                        "description": "Remplacements lumière et interrupteur enregistrés par une version antérieure de l’intégration. Chaque appareil est affiché avec le type qui lui est imposé.",
+                        "data": {
+                            "clear_device_type_overrides": "Effacer les remplacements"
+                        },
+                        "data_description": {
+                            "clear_device_type_overrides": "Les appareils sélectionnés reprennent leur type par défaut. Leurs entités remplacées sont supprimées et recréées avec le type par défaut."
+                        }
                     }
                 }
             }

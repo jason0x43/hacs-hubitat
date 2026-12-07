@@ -222,7 +222,9 @@ When a driver has `setThermostatMode` and `setThermostatFanMode` commands, the i
 
 After adding new devices to the Maker API instance in Hubitat, you will need to **reload the integration before the devices will be controllable from Home Assistant**. You can reload the device list by opening **Settings** › **Devices & Services** › **Hubitat**, then tapping **⋮** › **Reload** for the hub instance you’ve updated. Once the integration has loaded the new device list, devices added to the Maker API instance should show up in Home Assistant.
 
-If a switch or light was classified incorrectly, you can use the **Switches → Lights** and **Lights → Switches** override steps in the config flow. Run the hub’s config flow by opening **Settings** › **Devices & Services** › **Hubitat**, then tapping ⚙️ for the hub instance to be updated.
+Devices with the `SwitchLevel` capability are added as dimmable lights. To show an on/off switch as a light, or a light as a switch, use Home Assistant’s **Change device type of a switch** helper.
+
+Earlier versions of this integration had **Switches → Lights** and **Lights → Switches** override steps, and those overrides still apply. To clear them, open **Settings** › **Devices & Services** › **Hubitat**, tap ⚙️ for the hub instance, expand **Device type overrides**, and select the devices to return to their default type. This section is only shown when overrides have been saved.
 
 ### Removing devices
 
