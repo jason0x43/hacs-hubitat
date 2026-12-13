@@ -1483,25 +1483,34 @@ def _update_device_rooms(hub: Hub, hass: HomeAssistant) -> None:
             _LOGGER.debug("Cleared location of %s", device.name)
 
 
+def is_unshared_device(hub: Hub, device: DeviceEntry) -> bool:
+    """Return whether a registered device is a Hubitat device that Maker API
+    no longer shares.
+
+    The hub device itself never counts as unshared.
+    """
+    current_identifiers = {
+        identifier
+        for hubitat_device in hub.devices.values()
+        for identifier in get_device_identifiers(hub.id, hubitat_device.id)
+    }
+    hub_prefix = f"{hub.id}:"
+    identifiers = set(device.identifiers)
+    is_hubitat_child = any(
+        domain == DOMAIN and identifier.startswith(hub_prefix)
+        for domain, identifier in identifiers
+    )
+    return is_hubitat_child and not identifiers & current_identifiers
+
+
 def _remove_unshared_devices(hub: Hub, hass: HomeAssistant) -> None:
     """Remove registered devices no longer returned by a complete Maker API load."""
     dreg = device_registry.async_get(hass)
-    current_identifiers = {
-        identifier
-        for device in hub.devices.values()
-        for identifier in get_device_identifiers(hub.id, device.id)
-    }
-    hub_prefix = f"{hub.id}:"
 
     for device in device_registry.async_entries_for_config_entry(
         dreg, hub.config_entry.entry_id
     ):
-        identifiers = set(device.identifiers)
-        is_hubitat_child = any(
-            domain == DOMAIN and identifier.startswith(hub_prefix)
-            for domain, identifier in identifiers
-        )
-        if is_hubitat_child and not identifiers & current_identifiers:
+        if is_unshared_device(hub, device):
             dreg.async_remove_device(device.id)
             _LOGGER.info(
                 "Removed device %s because it is no longer shared by Maker API",

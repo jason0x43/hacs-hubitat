@@ -7,12 +7,13 @@ import pytest
 from custom_components.hubitat import (
     _async_connect_loop,
     _cancel_connect_task,
+    async_remove_config_entry_device,
     async_remove_entry,
     async_setup,
     async_setup_entry,
     async_unload_entry,
 )
-from custom_components.hubitat.const import H_CONF_HUBITAT_EVENT, PLATFORMS
+from custom_components.hubitat.const import DOMAIN, H_CONF_HUBITAT_EVENT, PLATFORMS
 
 
 @pytest.mark.asyncio
@@ -186,3 +187,28 @@ async def test_remove_entry_deletes_cloudhook() -> None:
     ) as delete:
         await async_remove_entry(hass, Mock(data={}))
     delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_remove_config_entry_device() -> None:
+    hub = Mock(id="hub", is_connected=True, devices={"current": Mock(id="current")})
+    entry = Mock(entry_id="entry")
+    stale = Mock(identifiers={(DOMAIN, "hub:stale")})
+    current = Mock(identifiers={(DOMAIN, "hub:current")})
+    hub_device = Mock(identifiers={(DOMAIN, "hub")})
+
+    with patch(
+        "custom_components.hubitat.get_domain_data", return_value={"entry": hub}
+    ):
+        assert await async_remove_config_entry_device(Mock(), entry, stale) is True
+        assert await async_remove_config_entry_device(Mock(), entry, current) is False
+        assert (
+            await async_remove_config_entry_device(Mock(), entry, hub_device) is False
+        )
+
+        # Until the hub has loaded its devices, every device looks unshared
+        hub.is_connected = False
+        assert await async_remove_config_entry_device(Mock(), entry, stale) is False
+
+    with patch("custom_components.hubitat.get_domain_data", return_value={}):
+        assert await async_remove_config_entry_device(Mock(), entry, stale) is False
