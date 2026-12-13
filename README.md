@@ -78,7 +78,7 @@ To configure the Hubitat integration, go to **Settings** › **Devices & service
     - Event server port. The port is selected automatically when it is omitted.
     - Relative paths to an SSL private key and certificate (for example, `ssl/localhost-key.pem` and `ssl/localhost.pem`). When both are provided, the event server serves HTTPS only.
 - Optional: the temperature unit (default is `F`)
-- Optional: **Synchronize devices** -- this removes devices from Home Assistant once Maker API no longer shares them, each time the integration finishes loading devices from the hub. It is on by default for new setups, but entries created before the option existed have it off; turn it on in the integration's options. Without it, you can delete a device that Maker API no longer shares from its device page in Home Assistant.
+- Optional: **Synchronize devices** -- this removes devices from Home Assistant once Maker API no longer shares them, each time the integration finishes loading devices from the hub. It is on by default for new setups, but entries created before the option existed have it off; turn it on in the integration's options. Whether or not it is on, you can delete a device that Maker API no longer shares from its device page in Home Assistant. If you stop sharing a device while Home Assistant is running, reload the integration first so it knows the device is gone.
 - Optional: **Synchronize rooms** -- this assigns Home Assistant device areas to the Hubitat rooms reported by Maker API.
 
 ### Receiving events

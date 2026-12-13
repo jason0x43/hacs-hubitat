@@ -1483,34 +1483,46 @@ def _update_device_rooms(hub: Hub, hass: HomeAssistant) -> None:
             _LOGGER.debug("Cleared location of %s", device.name)
 
 
-def is_unshared_device(hub: Hub, device: DeviceEntry) -> bool:
-    """Return whether a registered device is a Hubitat device that Maker API
-    no longer shares.
-
-    The hub device itself never counts as unshared.
-    """
-    current_identifiers = {
+def _get_shared_identifiers(hub: Hub) -> set[tuple[str, str]]:
+    """Return the registry identifiers of the devices Maker API shares."""
+    return {
         identifier
         for hubitat_device in hub.devices.values()
         for identifier in get_device_identifiers(hub.id, hubitat_device.id)
     }
+
+
+def is_unshared_device(
+    hub: Hub,
+    device: DeviceEntry,
+    shared_identifiers: set[tuple[str, str]] | None = None,
+) -> bool:
+    """Return whether a registered device is a Hubitat device that Maker API
+    no longer shares.
+
+    The hub device itself never counts as unshared. Pass shared_identifiers
+    when checking many devices, so they're only computed once.
+    """
+    if shared_identifiers is None:
+        shared_identifiers = _get_shared_identifiers(hub)
     hub_prefix = f"{hub.id}:"
     identifiers = set(device.identifiers)
     is_hubitat_child = any(
         domain == DOMAIN and identifier.startswith(hub_prefix)
         for domain, identifier in identifiers
     )
-    return is_hubitat_child and not identifiers & current_identifiers
+    return is_hubitat_child and not identifiers & shared_identifiers
 
 
 def _remove_unshared_devices(hub: Hub, hass: HomeAssistant) -> None:
     """Remove registered devices no longer returned by a complete Maker API load."""
     dreg = device_registry.async_get(hass)
+    shared_identifiers = _get_shared_identifiers(hub)
 
     for device in device_registry.async_entries_for_config_entry(
         dreg, hub.config_entry.entry_id
     ):
-        if is_unshared_device(hub, device):
+        if is_unshared_device(hub, device, shared_identifiers):
             dreg.async_remove_device(device.id)
             _LOGGER.info(
                 "Removed device %s because it is no longer shared by Maker API",
