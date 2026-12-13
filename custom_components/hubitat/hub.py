@@ -518,6 +518,17 @@ class Hub(HasId):
         """Return true if this hub supports HSM setting and status."""
         return self._hub.hsm_supported
 
+    def _sync_mode_attr(self) -> None:
+        """Copy the hub's mode to the hub device."""
+        if self.mode:
+            self.device.update_attr(DeviceAttribute.MODE, self.mode, None)
+
+    def _handle_mode_event(self, event: Event) -> None:
+        """Handle a mode event from the hub."""
+        self._sync_mode_attr()
+        for listener in self._hub_device_listeners:
+            listener(event)
+
     def _sync_hsm_attrs(self) -> None:
         """Copy the hub's HSM status and alert to the hub device."""
         if self.hsm_status:
@@ -803,35 +814,7 @@ class Hub(HasId):
         hub_device_id = cast(str | None, entry.data.get(H_CONF_HUB_ID))
         if hub_device_id is None:
             hub_device_id = get_hub_short_id(hubitat_hub)
-        device = Device(
-            {
-                "id": hub_device_id,
-                "name": HUB_DEVICE_NAME,
-                "label": HUB_DEVICE_NAME,
-                "type": HUB_DEVICE_NAME,
-                "model": "Cx",
-                "manufacturer": HUB_NAME,
-                "attributes": [
-                    {
-                        "name": "mode",
-                        "currentValue": hubitat_hub.mode,
-                        "dataType": "ENUM",
-                    },
-                    {
-                        "name": "hsm_status",
-                        "currentValue": hubitat_hub.hsm_status,
-                        "dataType": "ENUM",
-                    },
-                    {
-                        "name": "hsm_alert",
-                        "currentValue": hubitat_hub.hsm_alert or "",
-                        "dataType": "STRING",
-                    },
-                ],
-                "capabilities": [],
-                "commands": [],
-            }
-        )
+        device = Device(_hub_device_properties(hub_device_id, hubitat_hub))
 
         hub = Hub(hass, entry, index, hubitat_hub, device)
         await hub.async_load_cached_attribute_units()
@@ -870,15 +853,8 @@ class Hub(HasId):
             _update_device_rooms(hub, hass)
 
         if hub.mode_supported:
-
-            def handle_mode_event(event: Event):
-                device.update_attr(DeviceAttribute.MODE, cast(str, event.value), None)
-                for listener in hub._hub_device_listeners:
-                    listener(event)
-
-            hub._hub.add_mode_listener(handle_mode_event)
-            if hub.mode:
-                hub.device.update_attr(DeviceAttribute.MODE, hub.mode, None)
+            hub._hub.add_mode_listener(hub._handle_mode_event)
+            hub._sync_mode_attr()
 
         if hub.hsm_supported:
             hub._hub.add_hsm_listener(hub._handle_hsm_event)
@@ -950,19 +926,7 @@ class Hub(HasId):
         hub_device_id = cast(str | None, entry.data.get(H_CONF_HUB_ID))
         if hub_device_id is None:
             hub_device_id = get_hub_short_id(hubitat_hub)
-        device = Device(
-            {
-                "id": hub_device_id,
-                "name": HUB_DEVICE_NAME,
-                "label": HUB_DEVICE_NAME,
-                "type": HUB_DEVICE_NAME,
-                "model": "Cx",
-                "manufacturer": HUB_NAME,
-                "attributes": [],
-                "capabilities": [],
-                "commands": [],
-            }
-        )
+        device = Device(_hub_device_properties(hub_device_id, hubitat_hub))
 
         hub = Hub(hass, entry, index, hubitat_hub, device)
         await hub.async_load_cached_attribute_units()
@@ -996,36 +960,10 @@ class Hub(HasId):
             self.apply_cached_attribute_units()
             self.prune_cached_attribute_units()
 
-            # Update the device with hub info
-            self.device = Device(
-                {
-                    "id": self.id,
-                    "name": HUB_DEVICE_NAME,
-                    "label": HUB_DEVICE_NAME,
-                    "type": HUB_DEVICE_NAME,
-                    "model": "Cx",
-                    "manufacturer": HUB_NAME,
-                    "attributes": [
-                        {
-                            "name": "mode",
-                            "currentValue": self._hub.mode,
-                            "dataType": "ENUM",
-                        },
-                        {
-                            "name": "hsm_status",
-                            "currentValue": self._hub.hsm_status,
-                            "dataType": "ENUM",
-                        },
-                        {
-                            "name": "hsm_alert",
-                            "currentValue": self._hub.hsm_alert or "",
-                            "dataType": "STRING",
-                        },
-                    ],
-                    "capabilities": [],
-                    "commands": [],
-                }
-            )
+            # Update the hub device with hub info. Update it in place rather
+            # than replacing it, so entities that already hold it see the new
+            # values, even after an earlier connect attempt set them up.
+            self.device.update_state(_hub_device_properties(self.id, self._hub))
 
             # Add listeners for all devices
             for device_id in self._hub.devices:
@@ -1062,17 +1000,8 @@ class Hub(HasId):
                 _update_device_rooms(self, self.hass)
 
             if self.mode_supported:
-
-                def handle_mode_event(event: Event):
-                    self.device.update_attr(
-                        DeviceAttribute.MODE, cast(str, event.value), None
-                    )
-                    for listener in self._hub_device_listeners:
-                        listener(event)
-
-                self._hub.add_mode_listener(handle_mode_event)
-                if self.mode:
-                    self.device.update_attr(DeviceAttribute.MODE, self.mode, None)
+                self._hub.add_mode_listener(self._handle_mode_event)
+                self._sync_mode_attr()
 
             if self.hsm_supported:
                 self._hub.add_hsm_listener(self._handle_hsm_event)
@@ -1288,6 +1217,37 @@ def uses_event_server(entry: ConfigEntry) -> bool:
 
 async def _update_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
     _ = await hass.config_entries.async_reload(config_entry.entry_id)
+
+
+def _hub_device_properties(hub_id: str, hubitat_hub: HubitatHub) -> dict[str, Any]:
+    """Return the properties of the proxy device that represents a hub."""
+    return {
+        "id": hub_id,
+        "name": HUB_DEVICE_NAME,
+        "label": HUB_DEVICE_NAME,
+        "type": HUB_DEVICE_NAME,
+        "model": "Cx",
+        "manufacturer": HUB_NAME,
+        "attributes": [
+            {
+                "name": "mode",
+                "currentValue": hubitat_hub.mode,
+                "dataType": "ENUM",
+            },
+            {
+                "name": "hsm_status",
+                "currentValue": hubitat_hub.hsm_status,
+                "dataType": "ENUM",
+            },
+            {
+                "name": "hsm_alert",
+                "currentValue": hubitat_hub.hsm_alert or "",
+                "dataType": "STRING",
+            },
+        ],
+        "capabilities": [],
+        "commands": [],
+    }
 
 
 def get_hub(hass: HomeAssistant, config_entry_id: str) -> Hub:
