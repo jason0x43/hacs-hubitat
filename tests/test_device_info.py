@@ -17,6 +17,20 @@ def _create_hub_and_device() -> tuple[Mock, Mock]:
     return hub, device
 
 
+def test_get_device_info_names_the_hub_device() -> None:
+    """Hub entity names are relative to the hub device, so it needs a name."""
+    hub = Mock(id="hub")
+    device = Mock(id="hub", label="Hub")
+
+    info = dict(get_device_info(hub, device))
+
+    assert info["identifiers"] == {(DOMAIN, "hub")}
+    assert info["name"] == "Hubitat Elevation"
+    assert info["manufacturer"] == "Hubitat"
+    assert "via_device_id" not in info
+    assert "via_device" not in info
+
+
 def test_get_device_info_uses_via_device_id_when_supported() -> None:
     hub, device = _create_hub_and_device()
 

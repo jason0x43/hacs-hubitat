@@ -5,7 +5,11 @@ from typing import Protocol, cast
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.device_registry import DeviceEntry
 
-from .const import DOMAIN, H_CONF_DEVICE_TYPE_OVERRIDES
+from .const import (
+    DOMAIN,
+    H_CONF_DEVICE_TYPE_OVERRIDES,
+    H_CONF_LEGACY_LIGHT_NAME_HEURISTIC,
+)
 from .error import DeviceError
 from .hubitatmaker.types import Device
 from .types import HasToken
@@ -30,6 +34,11 @@ def get_device_overrides(config_entry: ConfigEntry) -> dict[str, str]:
         dict[str, str],
         config_entry.options.get(H_CONF_DEVICE_TYPE_OVERRIDES, {}),
     )
+
+
+def uses_legacy_light_name_heuristic(config_entry: ConfigEntry) -> bool:
+    """Return True if switches with "light" in their label count as lights."""
+    return bool(config_entry.data.get(H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, True))
 
 
 class HasId(Protocol):
@@ -66,6 +75,32 @@ def to_display_name(identifier: str) -> str:
         return " ".join(parts).capitalize()
     except Exception:
         return identifier
+
+
+def _name_words(name: str | None) -> list[str]:
+    """Split a label or identifier into lowercase words.
+
+    A missing label (the hub may not send one) has no words.
+    """
+    if not isinstance(name, str):
+        return []
+    return re.findall(r"[a-z0-9]+", to_display_name(name).lower())
+
+
+def label_suffix_length(label: str | None, name: str) -> int:
+    """Return how many words of a label a name matches at its end.
+
+    The match is case-insensitive and on whole words, so "Family Room Motion"
+    ends with "motion" (1 word) but not with "tion". An identifier such as
+    "carbonDioxide" matches as "carbon dioxide". Returns 0 for no match.
+    """
+    name_words = _name_words(name)
+    label_words = _name_words(label)
+    if not name_words or len(name_words) > len(label_words):
+        return 0
+    if label_words[-len(name_words) :] != name_words:
+        return 0
+    return len(name_words)
 
 
 def get_device_identifiers(hub_id: str, device_id: str) -> set[tuple[str, str]]:

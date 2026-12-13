@@ -45,6 +45,22 @@ def fake_hubitat_local_address_probe() -> Generator[None]:
         yield
 
 
+@pytest.fixture
+def no_primary_entity() -> Generator[None]:
+    """Treat every device as having no entity that represents the whole device.
+
+    Entity tests often build devices from bare mocks whose labels end with the
+    attribute under test, such as "Test Motion". Naming those entities checks
+    the device's capabilities and the hub's config entry, which the mocks
+    don't provide.
+    """
+    with patch(
+        "custom_components.hubitat.device.device_has_primary_entity",
+        return_value=False,
+    ):
+        yield
+
+
 @dataclass
 class FakeHubitat:
     host: str

@@ -310,7 +310,9 @@ class HubitatThermostat(ClimateEntity, HubitatEntity):
                 if hvac_mode not in hvac_modes:
                     hvac_modes.append(hvac_mode)
         if not hvac_modes:
-            _LOGGER.debug("No supported thermostat modes for %s: %s", self.name, modes)
+            _LOGGER.debug(
+                "No supported thermostat modes for %s: %s", self._device.label, modes
+            )
             return list(DEFAULT_HVAC_MODES)
         return hvac_modes
 
@@ -349,7 +351,7 @@ class HubitatThermostat(ClimateEntity, HubitatEntity):
             _LOGGER.debug(
                 "Ignoring invalid %s for %s: %s",
                 attr,
-                self.name,
+                self._device.label,
                 self.get_str_attr(attr),
             )
             return None
@@ -443,7 +445,7 @@ class HubitatThermostat(ClimateEntity, HubitatEntity):
         if low >= high:
             _LOGGER.debug(
                 "Ignoring invalid setpoint range for %s: [%s, %s]",
-                self.name,
+                self._device.label,
                 low,
                 high,
             )
@@ -456,7 +458,9 @@ class HubitatThermostat(ClimateEntity, HubitatEntity):
         if step is None:
             return None
         if step <= 0 or step > self._attr_max_temp - self._attr_min_temp:
-            _LOGGER.debug("Ignoring invalid setpoint step for %s: %s", self.name, step)
+            _LOGGER.debug(
+                "Ignoring invalid setpoint step for %s: %s", self._device.label, step
+            )
             return None
         return step
 
@@ -471,12 +475,14 @@ class HubitatThermostat(ClimateEntity, HubitatEntity):
         try:
             value = self.get_float_attr(attr)
         except (TypeError, ValueError) as e:
-            _LOGGER.debug("Ignoring invalid %s for %s: %s", attr, self.name, e)
+            _LOGGER.debug("Ignoring invalid %s for %s: %s", attr, self._device.label, e)
             return None
         if value is None:
             return None
         if not math.isfinite(value):
-            _LOGGER.debug("Ignoring invalid %s for %s: %s", attr, self.name, value)
+            _LOGGER.debug(
+                "Ignoring invalid %s for %s: %s", attr, self._device.label, value
+            )
             return None
         unit = _to_temperature_unit(self._device.attributes[attr].unit)
         if unit is not None and unit != self._temperature_unit:
@@ -511,7 +517,7 @@ class HubitatThermostat(ClimateEntity, HubitatEntity):
         elif fan_mode.lower() in _FAN_MODE_COMMANDS:
             await self.send_command(_FAN_MODE_COMMANDS[fan_mode.lower()])
         else:
-            _LOGGER.warning("%s can't set fan mode %s", self.name, fan_mode)
+            _LOGGER.warning("%s can't set fan mode %s", self._device.label, fan_mode)
 
     @override
     async def async_set_hvac_mode(self, hvac_mode: str) -> None:
@@ -523,13 +529,13 @@ class HubitatThermostat(ClimateEntity, HubitatEntity):
         """
         mode = _CLIMATE_MODE_BY_HVAC_MODE.get(hvac_mode)
         if mode is None:
-            _LOGGER.warning("%s can't set HVAC mode %s", self.name, hvac_mode)
+            _LOGGER.warning("%s can't set HVAC mode %s", self._device.label, hvac_mode)
         elif self._has_command(DeviceCommand.SET_THERMOSTAT_MODE):
             await self.send_command(DeviceCommand.SET_THERMOSTAT_MODE, mode)
         elif mode in _CLIMATE_MODE_COMMANDS:
             await self.send_command(_CLIMATE_MODE_COMMANDS[mode])
         else:
-            _LOGGER.warning("%s can't set HVAC mode %s", self.name, hvac_mode)
+            _LOGGER.warning("%s can't set HVAC mode %s", self._device.label, hvac_mode)
 
     @override
     async def async_set_preset_mode(self, preset_mode: str) -> None:

@@ -25,6 +25,8 @@ from custom_components.hubitat.hubitatmaker.const import DeviceAttribute
 from custom_components.hubitat.hubitatmaker.types import Attribute
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 
+pytestmark = pytest.mark.usefixtures("no_primary_entity")
+
 
 def test_binary_sensor_init():
     """Test that a binary sensor can be initialized."""
@@ -152,7 +154,8 @@ def test_hub_connection_binary_sensor_has_unique_id():
     sensor = HubitatHubConnectionBinarySensor(hub=hub, device=device)
 
     assert sensor.unique_id == "hub12345::binary_sensor::hub_status"
-    assert sensor.name == "Hub Status"
+    assert sensor.has_entity_name is True
+    assert sensor.name == "Status"
     assert sensor.is_on is True
     assert sensor.device_class == BinarySensorDeviceClass.CONNECTIVITY
     hub.add_device_listener.assert_not_called()

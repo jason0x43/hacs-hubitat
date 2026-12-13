@@ -40,7 +40,7 @@ class HubitatButtonEventEntity(EventEntity, HubitatEntity):
         self._attr_unique_id: str | None = (
             f"{super().unique_id}::button_event::{self._button_id}"
         )
-        self._attr_name: str | None = f"{super().name} button {self._button_id}".title()
+        self._attr_name: str | None = self._entity_name(f"button {self._button_id}")
         self._attr_event_types: list[str] = self.get_event_types()
 
     @override

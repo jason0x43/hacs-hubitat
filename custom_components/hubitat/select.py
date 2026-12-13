@@ -25,7 +25,7 @@ class HubitatSelect(SelectEntity, HubitatEntity):
 
         self._attr_options: list[str] = options or []
         self._attribute = attribute
-        self._attr_name: str | None = f"{super().name} {self._attribute}".title()
+        self._attr_name: str | None = self._entity_name(self._attribute)
         self._attr_current_option: str | None = None
 
         # TODO: this should be using ::select:: instead of ::sensor::, but the

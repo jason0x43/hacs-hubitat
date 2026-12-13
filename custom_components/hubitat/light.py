@@ -29,7 +29,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import H_CONF_LEGACY_LIGHT_NAME_HEURISTIC
 from .cover import is_cover
 from .device import HubitatEntity, HubitatEntityArgs
 from .entities import create_and_add_entities
@@ -40,6 +39,7 @@ from .hubitatmaker import (
     DeviceCommand,
     HubitatColorMode,
 )
+from .util import uses_legacy_light_name_heuristic
 
 _LOGGER = getLogger(__name__)
 
@@ -149,12 +149,16 @@ class HubitatLight(LightEntity, HubitatEntity):
             low, high = sorted(round(float(v)) for v in value)
         except (OverflowError, TypeError, ValueError) as e:
             _LOGGER.debug(
-                "Ignoring invalid color temperature range for %s: %s", self.name, e
+                "Ignoring invalid color temperature range for %s: %s",
+                self._device.label,
+                e,
             )
             return DEFAULT_MIN_KELVIN, DEFAULT_MAX_KELVIN
         if low <= 0 or high > _MAX_COLOR_TEMP_KELVIN or low == high:
             _LOGGER.debug(
-                "Ignoring invalid color temperature range for %s: %s", self.name, value
+                "Ignoring invalid color temperature range for %s: %s",
+                self._device.label,
+                value,
             )
             return DEFAULT_MIN_KELVIN, DEFAULT_MAX_KELVIN
         return low, high
@@ -220,7 +224,7 @@ class HubitatLight(LightEntity, HubitatEntity):
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the light."""
-        _LOGGER.debug(f"Turning on {self.name} with {kwargs}")
+        _LOGGER.debug(f"Turning on {self._device.label} with {kwargs}")
 
         props: dict[str, int | str] = {}
         caps = self._device.capabilities
@@ -239,7 +243,7 @@ class HubitatLight(LightEntity, HubitatEntity):
         if ATTR_COLOR_TEMP_KELVIN in kwargs and DeviceCapability.COLOR_TEMP in caps:
             props["temp"] = kwargs[ATTR_COLOR_TEMP_KELVIN]
 
-        _LOGGER.debug(f"Light {self.name} turn-on props: {props}")
+        _LOGGER.debug(f"Light {self._device.label} turn-on props: {props}")
 
         if "time" in props:
             if "hue" in props:
@@ -308,7 +312,7 @@ class HubitatLight(LightEntity, HubitatEntity):
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the light."""
-        _LOGGER.debug(f"Turning off {self.name}")
+        _LOGGER.debug(f"Turning off {self._device.label}")
         if ATTR_TRANSITION in kwargs:
             time = cast(float, kwargs[ATTR_TRANSITION])
             await self.send_command(DeviceCommand.SET_LEVEL, 0, time)
@@ -372,9 +376,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Initialize light devices."""
-    legacy_label_heuristic = config_entry.data.get(
-        H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, True
-    )
+    legacy_label_heuristic = uses_legacy_light_name_heuristic(config_entry)
     _ = create_and_add_entities(
         hass,
         config_entry,

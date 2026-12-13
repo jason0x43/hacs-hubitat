@@ -73,13 +73,13 @@ class HubitatValve(ValveEntity, HubitatEntity):
     @override
     async def async_open_valve(self) -> None:
         """Open the valve."""
-        _LOGGER.debug(f"Opening {self.name}")
+        _LOGGER.debug(f"Opening {self._device.label}")
         await self.send_command(DeviceCommand.OPEN)
 
     @override
     async def async_close_valve(self) -> None:
         """Close the valve."""
-        _LOGGER.debug(f"Closing {self.name}")
+        _LOGGER.debug(f"Closing {self._device.label}")
         await self.send_command(DeviceCommand.CLOSE)
 
 

@@ -15,13 +15,14 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .compat import vol
-from .const import DOMAIN, H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, ICON_ALARM, ServiceName
+from .const import DOMAIN, ICON_ALARM, ServiceName
 from .device import HubitatEntity, HubitatEntityArgs
 from .entities import create_and_add_entities, create_and_add_event_emitters
 from .fan import is_fan
 from .hub import get_hub
 from .hubitatmaker import Device, DeviceCapability, DeviceCommand, HubVariable
 from .light import is_light
+from .util import uses_legacy_light_name_heuristic
 from .variable import HubitatVariableEntity
 
 _LOGGER = getLogger(__name__)
@@ -76,13 +77,13 @@ class HubitatSwitch(SwitchEntity, HubitatEntity):
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the switch."""
-        _LOGGER.debug(f"Turning on {self.name} with {kwargs}")
+        _LOGGER.debug(f"Turning on {self._device.label} with {kwargs}")
         await self.send_command(DeviceCommand.ON)
 
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the switch."""
-        _LOGGER.debug(f"Turning off {self.name}")
+        _LOGGER.debug(f"Turning off {self._device.label}")
         await self.send_command("off")
 
 
@@ -101,23 +102,23 @@ class HubitatAlarm(HubitatSwitch):
     def __init__(self, **kwargs: Unpack[HubitatEntityArgs]):
         """Initialize a Hubitat alarm."""
         super().__init__(type=SwitchType.ALARM, **kwargs)
-        self._attr_name: str | None = f"{super().name} Alarm".title()
+        self._attr_name: str | None = self._entity_name("Alarm")
         self._attr_icon: str | None = ICON_ALARM
 
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the alarm."""
-        _LOGGER.debug("Activating alarm %s", self.name)
+        _LOGGER.debug("Activating alarm %s", self._device.label)
         await self.send_command(DeviceCommand.BOTH)
 
     async def siren_on(self) -> None:
         """Turn on the siren."""
-        _LOGGER.debug("Turning on siren for %s", self.name)
+        _LOGGER.debug("Turning on siren for %s", self._device.label)
         await self.send_command(DeviceCommand.SIREN)
 
     async def strobe_on(self) -> None:
         """Turn on the strobe."""
-        _LOGGER.debug("Turning on strobe for %s", self.name)
+        _LOGGER.debug("Turning on strobe for %s", self._device.label)
         await self.send_command(DeviceCommand.STROBE)
 
 
@@ -208,9 +209,7 @@ async def async_setup_entry(
 ) -> None:
     """Initialize switch devices."""
 
-    legacy_label_heuristic = config_entry.data.get(
-        H_CONF_LEGACY_LIGHT_NAME_HEURISTIC, True
-    )
+    legacy_label_heuristic = uses_legacy_light_name_heuristic(config_entry)
 
     _ = create_and_add_entities(
         hass,

@@ -25,6 +25,8 @@ from homeassistant.components.cover import (
     CoverEntityFeature,
 )
 
+pytestmark = pytest.mark.usefixtures("no_primary_entity")
+
 
 def test_cover_init():
     """Test that a cover can be initialized."""
@@ -427,6 +429,7 @@ def test_cover_device_attrs():
     device = Mock()
     device.configure_mock(
         id="test-id",
+        label="Test Cover",
         commands=(),
         attributes={
             DeviceAttribute.DOOR: Attribute(
