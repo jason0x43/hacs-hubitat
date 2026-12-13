@@ -15,6 +15,7 @@ from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ACCESS_TOKEN, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntry
 
 from .compat import vol
 from .const import (
@@ -33,7 +34,7 @@ from .const import (
     Platform,
 )
 from .event_delivery import async_delete_cloudhook
-from .hub import Hub, get_domain_data, get_hub
+from .hub import Hub, get_domain_data, get_hub, is_unshared_device
 from .hubitatmaker.error import (
     ConnectionError as HubitatConnectionError,
     InvalidConfig,
@@ -233,6 +234,18 @@ async def async_remove_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
     webhook_id: str | None = config_entry.data.get(H_CONF_WEBHOOK_ID)
     if webhook_id:
         await async_delete_cloudhook(hass, webhook_id)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, config_entry: ConfigEntry, device_entry: DeviceEntry
+) -> bool:
+    """Allow deleting a device from the UI once Maker API no longer shares it."""
+    hub = get_domain_data(hass).get(config_entry.entry_id)
+    if hub is None or not hub.is_connected:
+        # Without a complete device load, a device that is still shared would
+        # look unshared.
+        return False
+    return is_unshared_device(hub, device_entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:

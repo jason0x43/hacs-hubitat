@@ -1,7 +1,7 @@
 from unittest.mock import Mock, patch
 
 from custom_components.hubitat.const import DOMAIN
-from custom_components.hubitat.hub import _remove_unshared_devices
+from custom_components.hubitat.hub import _remove_unshared_devices, is_unshared_device
 
 
 def test_remove_unshared_devices() -> None:
@@ -37,3 +37,13 @@ def test_remove_unshared_devices() -> None:
 
     entries_for_config_entry.assert_called_once_with(registry, "entry")
     registry.async_remove_device.assert_called_once_with("stale-device")
+
+
+def test_is_unshared_device() -> None:
+    hub = Mock(id="hub", devices={"current": Mock(id="current")})
+
+    assert is_unshared_device(hub, Mock(identifiers={(DOMAIN, "hub:stale")}))
+    assert not is_unshared_device(hub, Mock(identifiers={(DOMAIN, "hub:current")}))
+    # The hub device and devices of other hubs are never unshared
+    assert not is_unshared_device(hub, Mock(identifiers={(DOMAIN, "hub")}))
+    assert not is_unshared_device(hub, Mock(identifiers={(DOMAIN, "other:stale")}))
