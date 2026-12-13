@@ -529,8 +529,17 @@ async def test_hub_entities_update_after_a_failed_connect_attempt(
             await hass.async_block_till_done()
             assert update_rooms.call_count == 2
 
-        mode_entity_id = "select.hubitat_elevation_hub_mode"
-        hsm_entity_id = "alarm_control_panel.hubitat_elevation_hub_hsm"
+        ereg = entity_registry.async_get(hass)
+        hub_unique_id = f"{hub.id}::{hub.device.id}"
+        mode_entity_id = ereg.async_get_entity_id(
+            "select", DOMAIN, f"{hub_unique_id}::sensor::mode"
+        )
+        hsm_entity_id = ereg.async_get_entity_id(
+            "alarm_control_panel", DOMAIN, f"{hub_unique_id}::alarm_control_panel::hsm"
+        )
+        assert mode_entity_id is not None
+        assert hsm_entity_id is not None
+        assert hass.states.get(hsm_entity_id).name == "Hubitat Elevation HSM"
         assert hass.states.get(mode_entity_id).state == "Day"
         assert hass.states.get(hsm_entity_id).state == "disarmed"
 

@@ -178,7 +178,7 @@ def test_hsm_panel_state(
 @pytest.mark.asyncio
 async def test_hsm_panel_commands() -> None:
     panel, hub = create_hsm_panel("disarmed")
-    assert panel.name == "Hub HSM"
+    assert panel.name == "HSM"
     assert panel.unique_id is not None
     assert panel.unique_id.endswith("::alarm_control_panel::hsm")
     assert panel.code_format is None

@@ -161,7 +161,7 @@ class HubitatSecurityKeypad(AlarmControlPanelEntity, HubitatEntity):
     @override
     async def async_alarm_arm_night(self, code: str | None = None) -> None:
         """Send arm night command."""
-        _LOGGER.debug("Setting armed to 'Night' for %s", self.name)
+        _LOGGER.debug("Setting armed to 'Night' for %s", self._device.label)
         await self.send_command(DeviceCommand.ARM_NIGHT)
 
     @override
@@ -221,7 +221,8 @@ class HubitatHsmAlarmPanel(AlarmControlPanelEntity, HubitatEntity):
         """Initialize an HSM alarm control panel."""
         HubitatEntity.__init__(self, **kwargs)
         AlarmControlPanelEntity.__init__(self)
-        self._attr_name: str | None = f"{super().name} HSM"
+        # "HSM" is kept as is rather than title-cased by _entity_name()
+        self._attr_name: str | None = "HSM"
         self._attr_unique_id: str | None = (
             f"{super().unique_id}::alarm_control_panel::hsm"
         )
@@ -260,25 +261,25 @@ class HubitatHsmAlarmPanel(AlarmControlPanelEntity, HubitatEntity):
     @override
     async def async_alarm_disarm(self, code: str | None = None) -> None:
         """Disarm HSM intrusion monitoring."""
-        _LOGGER.debug("Disarming %s", self.entity_id)
+        _LOGGER.debug("Disarming HSM on %s", self._hub.id)
         await self._hub.set_hsm(HsmCommand.DISARM)
 
     @override
     async def async_alarm_arm_away(self, code: str | None = None) -> None:
         """Arm HSM for Away."""
-        _LOGGER.debug("Arming %s for Away", self.entity_id)
+        _LOGGER.debug("Arming HSM for Away on %s", self._hub.id)
         await self._hub.set_hsm(HsmCommand.ARM_AWAY)
 
     @override
     async def async_alarm_arm_home(self, code: str | None = None) -> None:
         """Arm HSM for Home."""
-        _LOGGER.debug("Arming %s for Home", self.entity_id)
+        _LOGGER.debug("Arming HSM for Home on %s", self._hub.id)
         await self._hub.set_hsm(HsmCommand.ARM_HOME)
 
     @override
     async def async_alarm_arm_night(self, code: str | None = None) -> None:
         """Arm HSM for Night."""
-        _LOGGER.debug("Arming %s for Night", self.entity_id)
+        _LOGGER.debug("Arming HSM for Night on %s", self._hub.id)
         await self._hub.set_hsm(HsmCommand.ARM_NIGHT)
 
 
