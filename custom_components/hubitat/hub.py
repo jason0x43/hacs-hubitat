@@ -536,6 +536,14 @@ class Hub(HasId):
         # Attributes can't hold None, so an empty string means "no alert"
         self.device.update_attr(DeviceAttribute.HSM_ALERT, self.hsm_alert or "", None)
 
+    def _reload_hub_entities(self) -> None:
+        """Reload the state of the entities that belong to the hub device."""
+        for entity in self.entities:
+            if getattr(entity, "_device", None) is self.device:
+                reload_state = getattr(entity, "reload_state", None)
+                if reload_state is not None:
+                    reload_state()
+
     def _handle_hsm_event(self, event: Event) -> None:
         """Handle an HSM status or alert event from the hub."""
         self._sync_hsm_attrs()
@@ -1006,6 +1014,10 @@ class Hub(HasId):
             if self.hsm_supported:
                 self._hub.add_hsm_listener(self._handle_hsm_event)
                 self._sync_hsm_attrs()
+
+            # Hub entities set up by an earlier, failed attempt still show the
+            # values from that attempt, and no event will update them.
+            self._reload_hub_entities()
 
             self.set_connected(True)
             should_sync_devices = cast(

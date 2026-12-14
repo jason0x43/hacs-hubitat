@@ -511,6 +511,17 @@ async def test_hub_entities_update_after_a_failed_connect_attempt(
     )
     entry.add_to_hass(hass)
 
+    attempts = 0
+
+    def fail_first_attempt(*_args: object) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            # HSM changes while the integration is waiting to retry, and no
+            # event reports it
+            fake_hubitat.hsm["hsm"] = "armedNight"
+            raise RuntimeError("room sync failed")
+
     try:
         with (
             patch(
@@ -520,7 +531,7 @@ async def test_hub_entities_update_after_a_failed_connect_attempt(
             # Fail the first attempt after its platforms are set up
             patch(
                 "custom_components.hubitat.hub._update_device_rooms",
-                side_effect=[RuntimeError("room sync failed"), None],
+                side_effect=fail_first_attempt,
             ) as update_rooms,
         ):
             await hass.config_entries.async_setup(entry.entry_id)
@@ -541,7 +552,7 @@ async def test_hub_entities_update_after_a_failed_connect_attempt(
         assert hsm_entity_id is not None
         assert hass.states.get(hsm_entity_id).name == "Hubitat Elevation HSM"
         assert hass.states.get(mode_entity_id).state == "Day"
-        assert hass.states.get(hsm_entity_id).state == "disarmed"
+        assert hass.states.get(hsm_entity_id).state == "armed_night"
 
         for name, value in (("mode", "Evening"), ("hsmStatus", "armedAway")):
             hub._hub.process_event(

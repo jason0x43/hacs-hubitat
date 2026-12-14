@@ -24,6 +24,7 @@ from .const import (
     ID_MODE,
     DeviceAttribute,
     HsmAlert,
+    HsmStatus,
 )
 from .error import InvalidConfig, InvalidMode, InvalidToken, RequestError
 from .server import Server, create_server
@@ -372,7 +373,11 @@ class Hub:
         hsm_mode must be one of the HSM_* constants.
         """
         new_mode = cast(dict[str, str], await self._api_request(f"hsm/{hsm_mode}"))
-        self._hsm_status = new_mode["hsm"]
+        # Only keep the reply if it's a real status. HSM reports the change in
+        # an hsmStatus event, and doesn't change at all for a mode it ignores.
+        status = new_mode.get("hsm")
+        if status in HsmStatus:
+            self._hsm_status = status
 
     async def set_mode(self, name: str) -> None:
         """Update the hub's mode"""

@@ -264,8 +264,7 @@ class HubitatHsmAlarmPanel(AlarmControlPanelEntity, HubitatEntity):
                 AlarmControlPanelState.TRIGGERED
             )
         else:
-            # Unrecognized values, such as a command name briefly stored as
-            # the status after a set_hsm call, leave the state unknown
+            # An unrecognized status leaves the state unknown
             self._attr_alarm_state = _HSM_STATES.get(status or "")
 
     @property

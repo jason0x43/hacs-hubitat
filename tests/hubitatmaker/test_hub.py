@@ -850,3 +850,23 @@ def test_redact_url(url: str, redacted: str) -> None:
     from custom_components.hubitat.hubitatmaker.hub import _redact_url
 
     assert _redact_url(url) == redacted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ({"hsm": "armedAway"}, "armedAway"),
+        # A command name isn't a status, so the known status is kept
+        ({"hsm": "armAway"}, "disarmed"),
+        ({}, "disarmed"),
+    ],
+)
+async def test_set_hsm_keeps_only_status_replies(
+    reply: dict[str, str], expected: str
+) -> None:
+    hub = Hub("1.2.3.4", "1234", "token")
+    hub._hsm_status = "disarmed"
+    with patch.object(hub, "_api_request", AsyncMock(return_value=reply)):
+        await hub.set_hsm(HsmCommand.ARM_AWAY)
+    assert hub.hsm_status == expected
