@@ -29,7 +29,7 @@ Supported Home Assistant platforms include:
 - **Light**: on/off, dimming, color temperature, and color control when supported
 - **Lock**: lock and unlock control, including code-related attributes where reported
 - **Select**: a select entity for Hubitat location modes when the hub supports modes
-- **Sensor**: battery, energy, power, current, voltage, temperature, humidity, illuminance, pressure, air quality, gas/VOC, rain, wind, water flow, hub status, HSM status, Hubitat mode, and other reported attributes
+- **Sensor**: battery, energy, power, current, voltage, temperature, humidity, illuminance, pressure, air quality, gas/VOC, rain, wind, three-axis orientation, water flow, hub status, HSM status, Hubitat mode, and other reported attributes
 - **Switch**: switches, outlets, power-meter switches, and alarms
 - **Valve**: valve position and open/close control
 
@@ -170,6 +170,10 @@ homeassistant:
 Use `state_class: measurement_angle` for a direction in degrees (such as a custom wind or compass bearing), so long-term statistics average it correctly across north.
 
 Hubitat only reports units in device events, so a sensor’s unit isn’t known until the device sends an event with one. The integration remembers units across restarts. If a sensor’s statistics were recorded before its unit was known, Home Assistant may show a repair asking whether to update the statistics’ unit.
+
+### Three-axis sensors
+
+Devices with a `threeAxis` attribute, such as SmartThings multi-sensors in garage door mode, report their orientation as a single value like `[x:-980,y:25,z:-25]`. The integration adds a numeric sensor for each axis (“Three Axis X”, “Three Axis Y” and “Three Axis Z”) that automations can compare against, such as triggering when X drops below -900. These sensors are disabled by default, since the value changes with any vibration; enable them on the device’s page in Home Assistant. The raw `threeAxis` value is still available as a disabled-by-default generic sensor.
 
 ### Color temperature range
 

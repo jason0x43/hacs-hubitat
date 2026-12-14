@@ -859,6 +859,81 @@ class HubitatUptimeSensor(HubitatSensor):
         )
 
 
+_NUMBER_PATTERN = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
+
+
+def parse_three_axis(value: object, axis: str) -> int | float | None:
+    """Return one axis of a threeAxis value, or None if it can't be read.
+
+    Drivers report threeAxis as a Groovy map, like "[x:-980,y:25,z:-25]", or
+    as JSON, like '{"x": -980, "y": 25, "z": -25}'.
+    """
+    if not isinstance(value, str):
+        return None
+    match = re.search(
+        rf"(?<![\w]){axis}[\"']?\s*[:=]\s*[\"']?({_NUMBER_PATTERN})",
+        value,
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    number = float(match.group(1))
+    if not isfinite(number):
+        return None
+    return int(number) if number.is_integer() else number
+
+
+class HubitatThreeAxisSensor(HubitatSensor):
+    """One axis (x, y or z) of a device's threeAxis attribute.
+
+    Devices like SmartThings multi-sensors report the orientation as a single
+    threeAxis value. A numeric sensor for each axis is easier to use in
+    automations than that string. These sensors are disabled by default: the
+    value changes with every bit of vibration, and most users don't need it.
+    """
+
+    _axis: str
+    _attr_icon = "mdi:axis-arrow"
+
+    def __init__(self, **kwargs: Unpack[HubitatEntityArgs]):
+        super().__init__(
+            attribute=DeviceAttribute.THREE_AXIS,
+            attribute_name=f"Three axis {self._axis}",
+            state_class=SensorStateClass.MEASUREMENT,
+            enabled_default=False,
+            can_be_unnamed=False,
+            **kwargs,
+        )
+        self._attr_unique_id: str | None = f"{self._attr_unique_id}_{self._axis}"
+
+    @override
+    def _get_native_value(self) -> StateType | date | datetime | Decimal:
+        return parse_three_axis(self.get_attr(self._attribute), self._axis)
+
+
+class HubitatThreeAxisXSensor(HubitatThreeAxisSensor):
+    """The x axis of a threeAxis attribute."""
+
+    _axis = "x"
+
+
+class HubitatThreeAxisYSensor(HubitatThreeAxisSensor):
+    """The y axis of a threeAxis attribute."""
+
+    _axis = "y"
+
+
+class HubitatThreeAxisZSensor(HubitatThreeAxisSensor):
+    """The z axis of a threeAxis attribute."""
+
+    _axis = "z"
+
+
+# Attributes that also keep their raw generic sensor when a known sensor type
+# covers them. Users may already rely on the raw sensor.
+_RAW_SENSOR_ATTRS: frozenset[str] = frozenset({DeviceAttribute.THREE_AXIS})
+
+
 _SENSOR_ATTRS: tuple[
     tuple[DeviceAttribute, type[HubitatSensor], DeviceCapability | None], ...
 ] = (
@@ -901,6 +976,9 @@ _SENSOR_ATTRS: tuple[
     (DeviceAttribute.RAIN_RATE, HubitatRainRateSensor, None),
     (DeviceAttribute.RATE, HubitatRateSensor, None),
     (DeviceAttribute.TEMPERATURE, HubitatTemperatureSensor, None),
+    (DeviceAttribute.THREE_AXIS, HubitatThreeAxisXSensor, None),
+    (DeviceAttribute.THREE_AXIS, HubitatThreeAxisYSensor, None),
+    (DeviceAttribute.THREE_AXIS, HubitatThreeAxisZSensor, None),
     (DeviceAttribute.UPTIME, HubitatUptimeSensor, None),
     (DeviceAttribute.UV, HubitatUVIndexSensor, None),
     (DeviceAttribute.VOC, HubitatVOC, None),
@@ -989,7 +1067,8 @@ async def async_setup_entry(
         for entity in device_entities:
             if entity.device_attrs is not None:
                 for attr in entity.device_attrs:
-                    used_device_attrs.add(attr)
+                    if attr not in _RAW_SENSOR_ATTRS:
+                        used_device_attrs.add(attr)
         for attr in device.attributes:
             if attr not in used_device_attrs:
                 unknown_entities.append(_create_generic_sensor(hub, device, attr))
