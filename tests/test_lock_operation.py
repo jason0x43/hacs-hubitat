@@ -1,0 +1,192 @@
+from typing import Any
+
+import pytest
+
+from custom_components.hubitat.hubitatmaker.types import Event
+from custom_components.hubitat.lock_operation import (
+    CODE_NAME_WINDOW,
+    LockMethod,
+    LockOperation,
+    LockOperationTracker,
+)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now: float = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def lock_event(value: str, **props: Any) -> Event:
+    return Event({"deviceId": "1", "name": "lock", "value": value, **props})
+
+
+def code_name_event(name: str) -> Event:
+    return Event(
+        {
+            "deviceId": "1",
+            "name": "lastCodeName",
+            "value": name,
+            "descriptionText": f"Front Door was unlocked by {name}",
+            "type": None,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "props", "expected"),
+    [
+        # Events from a Yale lock with Hubitat's built-in driver (issue #97)
+        (
+            "unlocked",
+            {
+                "descriptionText": "Front Door was manually unlocked [physical]",
+                "type": "physical",
+            },
+            LockOperation(
+                type="unlocked",
+                method=LockMethod.MANUAL,
+                hubitat_type="physical",
+                description="Front Door was manually unlocked [physical]",
+            ),
+        ),
+        (
+            "locked",
+            {
+                "descriptionText": "Front Door was locked via command [digital]",
+                "type": "digital",
+            },
+            LockOperation(
+                type="locked",
+                method=LockMethod.REMOTE,
+                hubitat_type="digital",
+                description="Front Door was locked via command [digital]",
+            ),
+        ),
+        (
+            "locked",
+            {
+                "descriptionText": "Front Door was auto locked [physical]",
+                "type": "physical",
+            },
+            LockOperation(
+                type="locked",
+                method=LockMethod.AUTO,
+                hubitat_type="physical",
+                description="Front Door was auto locked [physical]",
+            ),
+        ),
+        (
+            "locked",
+            {"descriptionText": "Front Door was locked by keypad [physical]"},
+            LockOperation(
+                type="locked",
+                method=LockMethod.KEYPAD,
+                description="Front Door was locked by keypad [physical]",
+            ),
+        ),
+        (
+            "unlocked with timeout",
+            {},
+            LockOperation(type="unlocked", method=LockMethod.UNKNOWN),
+        ),
+    ],
+)
+def test_lock_operation_method(
+    value: str, props: dict[str, Any], expected: LockOperation
+) -> None:
+    tracker = LockOperationTracker()
+    assert tracker.handle_event(lock_event(value, **props)) == expected
+
+
+def test_keypad_unlock_pairs_code_name_and_hides_code() -> None:
+    clock = Clock()
+    tracker = LockOperationTracker(clock=clock)
+
+    assert tracker.handle_event(code_name_event("Quinn")) is None
+    clock.now += 0.05
+    operation = tracker.handle_event(
+        lock_event(
+            "unlocked",
+            descriptionText="Front Door was unlocked by Quinn",
+            type="physical",
+            data='{"6":{"name":"Quinn","code":"1234"}}',
+        )
+    )
+
+    assert operation == LockOperation(
+        type="unlocked",
+        method=LockMethod.KEYPAD,
+        code_name="Quinn",
+        code_slot=6,
+        hubitat_type="physical",
+        description="Front Door was unlocked by Quinn",
+    )
+    assert operation.changed_by == "keypad - Quinn"
+    assert "1234" not in repr(operation)
+
+
+def test_code_name_applies_to_one_operation_only() -> None:
+    clock = Clock()
+    tracker = LockOperationTracker(clock=clock)
+
+    _ = tracker.handle_event(code_name_event("Quinn"))
+    first = tracker.handle_event(lock_event("unlocked", type="physical"))
+    second = tracker.handle_event(lock_event("locked", type="physical"))
+
+    assert first is not None and first.code_name == "Quinn"
+    assert second is not None
+    assert second.code_name is None
+    assert second.method == LockMethod.MANUAL
+    assert second.changed_by == "manual"
+
+
+def test_stale_code_name_is_ignored() -> None:
+    clock = Clock()
+    tracker = LockOperationTracker(clock=clock)
+
+    _ = tracker.handle_event(code_name_event("Quinn"))
+    clock.now += CODE_NAME_WINDOW + 1
+    operation = tracker.handle_event(lock_event("unlocked", type="physical"))
+
+    assert operation is not None
+    assert operation.code_name is None
+    assert operation.method == LockMethod.MANUAL
+
+
+def test_code_name_from_description_without_last_code_name() -> None:
+    tracker = LockOperationTracker()
+    operation = tracker.handle_event(
+        lock_event(
+            "unlocked",
+            descriptionText="Front Door was unlocked by Quinn [physical]",
+            type="physical",
+        )
+    )
+
+    assert operation is not None
+    assert operation.method == LockMethod.KEYPAD
+    assert operation.code_name == "Quinn"
+
+
+@pytest.mark.parametrize("data", ["not json", '{"a": 1, "b": 2}', "[1]", "{}"])
+def test_unusable_code_data_is_ignored(data: str) -> None:
+    tracker = LockOperationTracker()
+    operation = tracker.handle_event(lock_event("locked", type="digital", data=data))
+
+    assert operation is not None
+    assert operation.code_slot is None
+    assert operation.method == LockMethod.REMOTE
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        lock_event("unknown"),
+        Event({"deviceId": "1", "name": "battery", "value": "50"}),
+    ],
+)
+def test_non_operation_events(event: Event) -> None:
+    assert LockOperationTracker().handle_event(event) is None

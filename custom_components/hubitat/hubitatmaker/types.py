@@ -291,6 +291,15 @@ class Event:
     def unit(self) -> str | None:
         return self._properties.get("unit")
 
+    @property
+    def data(self) -> str | None:
+        """Return the event's raw data, if any.
+
+        This isn't included when iterating over the event because drivers may
+        put secrets in it, such as the code used to unlock a lock.
+        """
+        return self._properties.get("data")
+
     def __iter__(self):
         for key in (
             "device_id",

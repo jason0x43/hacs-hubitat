@@ -2,7 +2,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from custom_components.hubitat.event import HubitatButtonEventEntity
+from custom_components.hubitat.event import (
+    HubitatButtonEventEntity,
+    HubitatLockEventEntity,
+)
 from custom_components.hubitat.hubitatmaker.const import DeviceAttribute
 from custom_components.hubitat.hubitatmaker.types import Attribute, Event
 from homeassistant.components.event import EventDeviceClass
@@ -120,6 +123,7 @@ async def test_button_event_setup_entry():
         id="button",
         name="Button",
         label="Button",
+        capabilities=(),
         attributes={
             DeviceAttribute.NUM_BUTTONS: Attribute(
                 {
@@ -131,8 +135,12 @@ async def test_button_event_setup_entry():
             )
         },
     )
-    no_buttons = Mock(attributes={})
-    hub = Mock(devices={"button": button, "other": no_buttons}, add_entities=Mock())
+    no_buttons = Mock(attributes={}, capabilities=())
+    lock = Mock(id="lock", label="Front Door", attributes={}, capabilities=("Lock",))
+    hub = Mock(
+        devices={"button": button, "other": no_buttons, "lock": lock},
+        add_entities=Mock(),
+    )
     add_entities = Mock()
 
     with patch("custom_components.hubitat.event.get_hub", return_value=hub):
@@ -141,5 +149,66 @@ async def test_button_event_setup_entry():
         await async_setup_entry(Mock(), Mock(entry_id="entry"), add_entities)
 
     entities = add_entities.call_args.args[0]
-    assert [entity._button_id for entity in entities] == ["1", "2"]
+    buttons = [e for e in entities if isinstance(e, HubitatButtonEventEntity)]
+    locks = [e for e in entities if isinstance(e, HubitatLockEventEntity)]
+    assert [entity._button_id for entity in buttons] == ["1", "2"]
+    assert len(locks) == 1
+    assert locks[0].event_types == ["locked", "unlocked"]
     hub.add_entities.assert_called_once_with(entities)
+
+
+def test_lock_event_entity_fires_for_each_operation():
+    hub = Mock()
+    hub.configure_mock(token="test-token")
+    device = Mock()
+    device.configure_mock(
+        id="test-id", name="Front Door", label="Front Door", attributes={}
+    )
+    entity = HubitatLockEventEntity(hub=hub, device=device)
+    assert entity.name == "Lock Operation"
+
+    with (
+        patch.object(entity, "_trigger_event") as trigger_event,
+        patch.object(entity, "async_write_ha_state") as write_state,
+    ):
+        entity.handle_event(
+            Event({"deviceId": "test-id", "name": "lastCodeName", "value": "Quinn"})
+        )
+        trigger_event.assert_not_called()
+
+        unlock_by_code = Event(
+            {
+                "deviceId": "test-id",
+                "name": "lock",
+                "value": "unlocked",
+                "descriptionText": "Front Door was unlocked by Quinn",
+                "type": "physical",
+                "data": '{"6":{"name":"Quinn","code":"1234"}}',
+            }
+        )
+        entity.handle_event(unlock_by_code)
+        trigger_event.assert_called_once_with(
+            "unlocked",
+            {
+                "method": "keypad",
+                "code_name": "Quinn",
+                "code_slot": 6,
+                "hubitat_type": "physical",
+                "description": "Front Door was unlocked by Quinn",
+            },
+        )
+        write_state.assert_called_once()
+
+        # A repeat operation fires again, without the earlier code name
+        trigger_event.reset_mock()
+        manual_unlock = Event(
+            {
+                "deviceId": "test-id",
+                "name": "lock",
+                "value": "unlocked",
+                "type": "physical",
+            }
+        )
+        entity.handle_event(manual_unlock)
+        assert trigger_event.call_args.args[1]["method"] == "manual"
+        assert trigger_event.call_args.args[1]["code_name"] is None
