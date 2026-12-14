@@ -34,6 +34,7 @@ from .const import (
     H_CONF_CLEAR_DEVICE_TYPE_OVERRIDES,
     H_CONF_DEVICE_TYPE_OVERRIDES,
     H_CONF_EVENT_URL,
+    H_CONF_HSM_ARM_MODES,
     H_CONF_HUB_ID,
     H_CONF_LEGACY_LIGHT_NAME_HEURISTIC,
     H_CONF_SERVER_PORT,
@@ -49,8 +50,10 @@ from .const import (
     TEMP_C,
     TEMP_F,
     ConfigStep,
+    HsmArmMode,
 )
 from .event_delivery import can_deliver_cloud_events, is_cloud_host
+from .hub import get_domain_data
 from .hubitatmaker import (
     ConnectionError,
     Hub as HubitatHub,
@@ -59,7 +62,12 @@ from .hubitatmaker import (
     RequestError,
 )
 from .switch import SwitchType
-from .util import get_device_identifiers, get_device_overrides, get_hub_short_id
+from .util import (
+    get_device_identifiers,
+    get_device_overrides,
+    get_hsm_arm_modes,
+    get_hub_short_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -280,6 +288,10 @@ class HubitatOptionsFlow(OptionsFlow):
                 )
                 self.options[H_CONF_SYNC_DEVICES] = user_input.get(H_CONF_SYNC_DEVICES)
                 self.options[H_CONF_SYNC_AREAS] = user_input.get(H_CONF_SYNC_AREAS)
+                if H_CONF_HSM_ARM_MODES in user_input:
+                    self.options[H_CONF_HSM_ARM_MODES] = user_input[
+                        H_CONF_HSM_ARM_MODES
+                    ]
 
                 # Track if connection values changed (to update entry.data later)
                 if user_input.get(H_CONF_APP_ID):
@@ -339,6 +351,21 @@ class HubitatOptionsFlow(OptionsFlow):
                     }
                 ),
                 {"collapsed": True},
+            )
+        hsm_section: dict[vol.Marker, Any] = {}
+        if self._hsm_supported():
+            hsm_section[
+                vol.Optional(
+                    H_CONF_HSM_ARM_MODES,
+                    default=[str(mode) for mode in get_hsm_arm_modes(entry)],
+                )
+            ] = SelectSelector(
+                SelectSelectorConfig(
+                    options=[str(mode) for mode in HsmArmMode],
+                    multiple=True,
+                    mode=SelectSelectorMode.LIST,
+                    translation_key=H_CONF_HSM_ARM_MODES,
+                )
             )
         use_event_server = bool(
             entry.options.get(
@@ -456,11 +483,17 @@ class HubitatOptionsFlow(OptionsFlow):
                         )
                         or False,
                     ): bool,
+                    **hsm_section,
                     **overrides_section,
                 }
             ),
             errors=form_errors,
         )
+
+    def _hsm_supported(self) -> bool:
+        """Return True if the entry's hub is loaded and has HSM."""
+        hub = get_domain_data(self.hass).get(self.config_entry.entry_id)
+        return bool(hub and hub.hsm_supported)
 
     def _device_type_override_options(self) -> list[SelectOptionDict]:
         """Return a choice for each saved device type override.

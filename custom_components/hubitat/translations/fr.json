@@ -81,12 +81,14 @@
                     "event_url": "URL d'événements (facultatif)",
                     "temperature_unit": "Unités de température (optionnel)",
                     "sync_devices": "Synchroniser les appareils",
-                    "sync_areas": "Synchroniser les pièces"
+                    "sync_areas": "Synchroniser les pièces",
+                    "hsm_arm_modes": "Modes d’armement HSM"
                 },
                 "data_description": {
                     "temperature_unit": "Cette option doit correspondre à l’échelle de température définie dans les paramètres de votre hub.",
                     "sync_devices": "Supprime automatiquement les appareils qui ne sont plus partagés par l’API Maker après un chargement réussi des appareils.",
-                    "sync_areas": "Associe les zones des appareils Home Assistant aux pièces signalées par l’API Maker."
+                    "sync_areas": "Associe les zones des appareils Home Assistant aux pièces signalées par l’API Maker.",
+                    "hsm_arm_modes": "Les modes d’armement proposés par le panneau Hubitat Safety Monitor. Désactivez les modes qui ne sont pas configurés dans HSM sur votre hub, car HSM ignore les demandes d’armement pour ces modes."
                 },
                 "description": "Configurez les options pour Hubitat. Notez que la modification du 'Maker API app ID' ou du jeton d'accès provoquera le rechargement de l'intégration.",
                 "title": "Options d'Hubitat",
@@ -122,6 +124,13 @@
             "options": {
                 "F": "Fahrenheit",
                 "C": "Celsius"
+            }
+        },
+        "hsm_arm_modes": {
+            "options": {
+                "away": "Absent",
+                "home": "Domicile",
+                "night": "Nuit"
             }
         }
     }

@@ -229,6 +229,8 @@ When Maker API allows control of HSM, the hub device gets an alarm control panel
 | `armingAway`, `armingHome`, `armingNight` (during the exit delay) | Arming |
 | `disarmed`, `allDisarmed` | Disarmed |
 
+HSM doesn't arm a mode whose intrusion monitoring isn't set up on the hub; it ignores the request. Maker API doesn't report which modes are set up, so the panel offers all three by default. To hide the ones you don't use, open **Settings** › **Devices & Services** › **Hubitat**, tap ⚙️ for the hub instance, and change **HSM arm modes**.
+
 An intrusion alert (`intrusion`, `intrusion-home` or `intrusion-night`) shows as Triggered until HSM cancels the alert or its status changes. The panel's `hsm_status` attribute holds the raw HSM status, so automations can tell `disarmed` from `allDisarmed`. Its `hsm_alert` attribute holds the active HSM alert, including smoke, water and rule alerts, which have no alarm state of their own. Use the `hubitat.set_hsm` service for commands the panel doesn't offer, such as `disarmAll`.
 
 The panel only updates when the Maker API app posts location events (see [HSM status or modes not updating](#hsm-status-or-modes-not-updating)).

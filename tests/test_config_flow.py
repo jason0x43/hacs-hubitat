@@ -937,3 +937,89 @@ async def test_options_clearing_every_override_removes_the_option() -> None:
         ("switch", "hubitat", "t::6::switch::power_meter"),
     ]
     assert H_CONF_DEVICE_TYPE_OVERRIDES not in create_entry.call_args.kwargs["data"]
+
+
+def _options_flow_with_hub(entry: Mock, hsm_supported: bool | None) -> Any:
+    from custom_components.hubitat.config_flow import HubitatOptionsFlow
+    from custom_components.hubitat.const import DOMAIN
+
+    flow = HubitatOptionsFlow(entry)
+    hubs = {} if hsm_supported is None else {"entry": Mock(hsm_supported=hsm_supported)}
+    flow.hass = Mock(data={DOMAIN: hubs})
+    return flow
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("hsm_supported", "options", "expected"),
+    [
+        (None, {}, None),
+        (False, {}, None),
+        (True, {}, ["away", "home", "night"]),
+        (True, {"hsm_arm_modes": ["night", "away"]}, ["away", "night"]),
+    ],
+)
+async def test_options_show_hsm_arm_modes_only_with_hsm(
+    hsm_supported: bool | None,
+    options: dict[str, Any],
+    expected: list[str] | None,
+) -> None:
+    from custom_components.hubitat.config_flow import HubitatOptionsFlow
+
+    entry = Mock(entry_id="entry")
+    entry.data = {CONF_HOST: "hub.local", H_CONF_APP_ID: "123", CONF_ACCESS_TOKEN: "t"}
+    entry.options = options
+    flow = _options_flow_with_hub(entry, hsm_supported)
+
+    with (
+        patch.object(
+            HubitatOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ),
+        patch.object(flow, "async_show_form") as show_form,
+    ):
+        _ = await flow.async_step_user()
+
+    schema = show_form.call_args.kwargs["data_schema"]
+    key = next((k for k in schema.schema if k.schema == "hsm_arm_modes"), None)
+    if expected is None:
+        assert key is None
+        return
+
+    assert key is not None
+    assert key.default() == expected
+    selector = schema.schema[key]
+    assert isinstance(selector, SelectSelector)
+    assert selector.config["multiple"] is True
+    assert selector.config["options"] == ["away", "home", "night"]
+
+
+@pytest.mark.asyncio
+async def test_options_flow_saves_hsm_arm_modes() -> None:
+    from custom_components.hubitat.config_flow import HubitatOptionsFlow
+
+    entry = Mock(entry_id="entry")
+    entry.data = {CONF_HOST: "hub.local", H_CONF_APP_ID: "123", CONF_ACCESS_TOKEN: "t"}
+    entry.options = {}
+    flow = _options_flow_with_hub(entry, True)
+
+    with (
+        patch("custom_components.hubitat.config_flow._validate_input", AsyncMock()),
+        patch.object(
+            HubitatOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ),
+        patch.object(
+            flow, "async_create_entry", return_value={"type": "create_entry"}
+        ) as create_entry,
+    ):
+        _ = await flow.async_step_user(
+            {CONF_HOST: "hub.local", "hsm_arm_modes": ["away", "night"]}
+        )
+
+    data = create_entry.call_args.kwargs["data"]
+    assert data["hsm_arm_modes"] == ["away", "night"]

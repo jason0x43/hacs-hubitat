@@ -1,5 +1,6 @@
 """Support for Hubitat security keypads and Hubitat Safety Monitor."""
 
+from collections.abc import Iterable
 from logging import getLogger
 from typing import TYPE_CHECKING, Any, Unpack, override
 
@@ -15,7 +16,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import HassStateAttribute
+from .const import HassStateAttribute, HsmArmMode
 from .device import HubitatEntity, HubitatEntityArgs
 from .entities import create_and_add_entities
 from .hub import get_hub
@@ -29,6 +30,7 @@ from .hubitatmaker.const import (
     HsmStatus,
 )
 from .hubitatmaker.types import Device
+from .util import get_hsm_arm_modes
 
 _LOGGER = getLogger(__name__)
 
@@ -213,12 +215,26 @@ _HSM_INTRUSION_ALERTS = (
     HsmAlert.INTRUSION_NIGHT,
 )
 
+_HSM_ARM_FEATURES = {
+    HsmArmMode.AWAY: AlarmControlPanelEntityFeature.ARM_AWAY,
+    HsmArmMode.HOME: AlarmControlPanelEntityFeature.ARM_HOME,
+    HsmArmMode.NIGHT: AlarmControlPanelEntityFeature.ARM_NIGHT,
+}
+
 
 class HubitatHsmAlarmPanel(AlarmControlPanelEntity, HubitatEntity):
     """An alarm control panel for a hub's Hubitat Safety Monitor."""
 
-    def __init__(self, **kwargs: Unpack[HubitatEntityArgs]):
-        """Initialize an HSM alarm control panel."""
+    def __init__(
+        self,
+        arm_modes: Iterable[HsmArmMode] = tuple(HsmArmMode),
+        **kwargs: Unpack[HubitatEntityArgs],
+    ):
+        """Initialize an HSM alarm control panel.
+
+        arm_modes are the arming modes to offer. HSM ignores a request to arm a
+        mode that isn't set up on the hub.
+        """
         HubitatEntity.__init__(self, **kwargs)
         AlarmControlPanelEntity.__init__(self)
         # "HSM" is kept as is rather than title-cased by _entity_name()
@@ -229,10 +245,10 @@ class HubitatHsmAlarmPanel(AlarmControlPanelEntity, HubitatEntity):
         self._attr_code_arm_required: bool = False
         self._attr_code_format: CodeFormat | None = None
         self._attr_supported_features: AlarmControlPanelEntityFeature = (
-            AlarmControlPanelEntityFeature.ARM_AWAY
-            | AlarmControlPanelEntityFeature.ARM_HOME
-            | AlarmControlPanelEntityFeature.ARM_NIGHT
+            AlarmControlPanelEntityFeature(0)
         )
+        for mode in arm_modes:
+            self._attr_supported_features |= _HSM_ARM_FEATURES[mode]
         self.load_state()
 
     @override
@@ -307,7 +323,9 @@ async def async_setup_entry(
 
     hub = get_hub(hass, entry.entry_id)
     if hub.hsm_supported:
-        hsm_panel = HubitatHsmAlarmPanel(hub=hub, device=hub.device)
+        hsm_panel = HubitatHsmAlarmPanel(
+            arm_modes=get_hsm_arm_modes(entry), hub=hub, device=hub.device
+        )
         hub.add_entities([hsm_panel])
         async_add_entities([hsm_panel])
 

@@ -1,4 +1,4 @@
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -9,6 +9,7 @@ from custom_components.hubitat.alarm_control_panel import (
     async_setup_entry,
     is_security_keypad,
 )
+from custom_components.hubitat.const import HsmArmMode
 from custom_components.hubitat.hubitatmaker import (
     DeviceAttribute,
     DeviceCapability,
@@ -119,7 +120,7 @@ async def test_keypad_setup_entry() -> None:
 
 
 def create_hsm_panel(
-    status: str | None, alert: str = ""
+    status: str | None, alert: str = "", **kwargs: Any
 ) -> tuple[HubitatHsmAlarmPanel, Mock]:
     hub = Mock(id="hub", set_hsm=AsyncMock(), hsm_supported=True)
     hub.device = Mock(
@@ -141,7 +142,7 @@ def create_hsm_panel(
             DeviceAttribute.HSM_ALERT: attr(DeviceAttribute.HSM_ALERT, alert),
         },
     )
-    return HubitatHsmAlarmPanel(hub=hub, device=hub.device), hub
+    return HubitatHsmAlarmPanel(hub=hub, device=hub.device, **kwargs), hub
 
 
 @pytest.mark.parametrize(
@@ -216,8 +217,35 @@ async def test_hsm_panel_setup_entry() -> None:
             "custom_components.hubitat.alarm_control_panel.get_hub", return_value=hub
         ),
     ):
-        await async_setup_entry(Mock(), Mock(entry_id="entry"), add_entities)
+        await async_setup_entry(
+            Mock(),
+            Mock(entry_id="entry", options={"hsm_arm_modes": ["away", "night"]}),
+            add_entities,
+        )
     hub.add_entities.assert_called_once()
     add_entities.assert_called_once()
     (entities,) = add_entities.call_args.args
     assert isinstance(entities[0], HubitatHsmAlarmPanel)
+    assert entities[0].supported_features == (
+        AlarmControlPanelEntityFeature.ARM_AWAY
+        | AlarmControlPanelEntityFeature.ARM_NIGHT
+    )
+
+
+@pytest.mark.parametrize(
+    ("arm_modes", "expected"),
+    [
+        ([], AlarmControlPanelEntityFeature(0)),
+        ([HsmArmMode.HOME], AlarmControlPanelEntityFeature.ARM_HOME),
+        (
+            [HsmArmMode.AWAY, HsmArmMode.NIGHT],
+            AlarmControlPanelEntityFeature.ARM_AWAY
+            | AlarmControlPanelEntityFeature.ARM_NIGHT,
+        ),
+    ],
+)
+def test_hsm_panel_offers_only_chosen_arm_modes(
+    arm_modes: list[HsmArmMode], expected: AlarmControlPanelEntityFeature
+) -> None:
+    panel, _ = create_hsm_panel("disarmed", arm_modes=arm_modes)
+    assert panel.supported_features == expected
