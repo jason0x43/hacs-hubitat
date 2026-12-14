@@ -24,10 +24,10 @@ Supported Home Assistant platforms include:
 - **Binary sensor**: acceleration, carbon monoxide, contact, connectivity, heat, moisture, motion, natural gas, network status, presence, shock, smoke, sound, tamper, and valve status
 - **Climate**: thermostats with heating, cooling, setpoints, fan modes, and supported preset modes
 - **Cover**: door controllers, garage doors, window blinds, window shades, and window controls
-- **Event**: button event entities for pushed, held, double-tapped, and released events
+- **Event**: button event entities for pushed, held, double-tapped, and released events, and lock operation event entities
 - **Fan**: fan control, speed, and auto mode where reported by the device
 - **Light**: on/off, dimming, color temperature, and color control when supported
-- **Lock**: lock and unlock control, including code-related attributes where reported
+- **Lock**: lock and unlock control, including code-related attributes where reported, and how the lock was last operated (`changed_by`)
 - **Select**: a select entity for Hubitat location modes when the hub supports modes
 - **Sensor**: battery, energy, power, current, voltage, temperature, humidity, illuminance, pressure, air quality, gas/VOC, rain, wind, three-axis orientation, water flow, hub status, HSM status, Hubitat mode, and other reported attributes
 - **Switch**: switches, outlets, power-meter switches, and alarms
@@ -357,6 +357,18 @@ The `set_hsm` and `set_hub_mode` services act on all configured Hubitat hubs by 
 ## Event-emitting devices
 
 Some devices, such as pushable buttons, emit events rather than having state. The integration creates Home Assistant `event` entities for button devices, with an entity for each button and event types such as `pushed`, `held`, `double_tapped`, and `released`. Locks can also expose unlock-with-code device triggers. Devices that only emit events and have no stateful components may not have any other associated entities in Home Assistant.
+
+### Lock operations
+
+Each lock gets a **Lock Operation** event entity that fires every time the lock is locked or unlocked, even if it was already in that state. Its event types are `locked` and `unlocked`, and each event has these attributes:
+
+- `method`: how the lock was operated: `keypad`, `manual` (such as a thumbturn), `remote` (a command through Hubitat, from Home Assistant, the Hubitat app, or a Hubitat rule), `auto` (auto-lock), or `unknown`
+- `code_name` and `code_slot`: the name and slot of the user code used, when the driver reports them
+- `hubitat_type` and `description`: the event's raw `type` (`physical` or `digital`) and description text from Hubitat
+
+The lock entity's `changed_by` attribute shows the method of the last operation, plus the code name if there was one, such as `keypad - Quinn`.
+
+The method comes from what the lock's driver reports, so it isn't always exact. `auto` is only detected when the driver's description text says so. Some locks report locking with the keypad's lock button the same way as turning the thumbturn. `remote` can't tell Home Assistant apart from the Hubitat app or a rule. User codes themselves are never exposed.
 
 Event entities can be used directly as triggers in Home Assistant automations. The integration also provides Home Assistant device triggers for button events and lock code names. For Node-RED or event-based automations, listen for `hubitat_event` and filter the fields in the event data, such as `device_id`, `attribute`, and `value`.
 

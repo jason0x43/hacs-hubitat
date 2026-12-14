@@ -1,10 +1,11 @@
 from logging import getLogger
 from typing import TYPE_CHECKING, Any, Unpack, override
 
-from homeassistant.components.lock import LockEntity
+from homeassistant.components.lock import ATTR_CHANGED_BY, LockEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import HassStateAttribute
 from .device import HubitatEntity, HubitatEntityArgs
@@ -15,7 +16,9 @@ from .hubitatmaker import (
     DeviceCapability,
     DeviceCommand,
     DeviceState,
+    Event,
 )
+from .lock_operation import LockOperationTracker
 
 _LOGGER = getLogger(__name__)
 
@@ -28,7 +31,7 @@ _device_attrs = (
 )
 
 
-class HubitatLock(LockEntity, HubitatEntity):
+class HubitatLock(RestoreEntity, LockEntity, HubitatEntity):
     """Representation of a Hubitat lock."""
 
     def __init__(self, **kwargs: Unpack[HubitatEntityArgs]):
@@ -36,7 +39,28 @@ class HubitatLock(LockEntity, HubitatEntity):
         HubitatEntity.__init__(self, **kwargs)
         LockEntity.__init__(self)
         self._attr_unique_id: str | None = f"{super().unique_id}::lock"
+        self._operations: LockOperationTracker = LockOperationTracker()
         self.load_state()
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Restore changed_by, which Hubitat doesn't keep."""
+        await super().async_added_to_hass()
+        if self._attr_changed_by is not None:
+            return
+        last_state = await self.async_get_last_state()
+        if last_state is None:
+            return
+        changed_by = last_state.attributes.get(ATTR_CHANGED_BY)
+        if isinstance(changed_by, str):
+            self._attr_changed_by = changed_by
+
+    @override
+    def handle_event(self, event: Event) -> None:
+        """Record how the lock was operated, then update its state."""
+        if operation := self._operations.handle_event(event):
+            self._attr_changed_by = operation.changed_by
+        super().handle_event(event)
 
     @override
     def load_state(self):

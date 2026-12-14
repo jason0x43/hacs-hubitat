@@ -1,5 +1,7 @@
 from aiohttp import ClientResponse
 
+from .redact import redact_url
+
 
 class ConnectionError(Exception):
     """Error when hub isn't responding."""
@@ -24,4 +26,6 @@ class RequestError(Exception):
     """An error indicating that a request failed."""
 
     def __init__(self, resp: ClientResponse, **kwargs: object):
-        super().__init__(f"{resp.method} {resp.url} - [{resp.status}] {resp.reason}")
+        super().__init__(
+            f"{resp.method} {redact_url(str(resp.url))} - [{resp.status}] {resp.reason}"
+        )

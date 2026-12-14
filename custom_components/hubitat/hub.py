@@ -74,6 +74,7 @@ from .hubitatmaker import (
     Hub as HubitatHub,
     HubVariable,
 )
+from .hubitatmaker.redact import redact_event
 from .types import Removable, UpdateableEntity
 from .util import (
     HasId,
@@ -265,7 +266,9 @@ class Hub(HasId):
         # The hub may still be posting events from a previous session while
         # devices are loading; ignore them until the hub has started.
         if not self._accept_webhook_events:
-            _LOGGER.debug("Ignoring event received before hub started: %s", event)
+            _LOGGER.debug(
+                "Ignoring event received before hub started: %s", redact_event(event)
+            )
             return None
 
         self._hub.process_event(cast(dict[str, Any], event))
