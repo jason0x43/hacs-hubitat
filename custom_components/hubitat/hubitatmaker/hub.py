@@ -27,6 +27,12 @@ from .const import (
     HsmStatus,
 )
 from .error import InvalidConfig, InvalidMode, InvalidToken, RequestError
+from .redact import (
+    redact_attr_value,
+    redact_command_arg,
+    redact_device_info,
+    redact_event,
+)
 from .server import Server, create_server
 from .types import Device, Event, HubVariable, Mode
 
@@ -224,7 +230,7 @@ class Hub:
                     # Validate every response before changing the live inventory.
                     loaded_devices[device_id] = (data, Device(data))
                 except Exception:
-                    _LOGGER.error("Invalid device info: %s", data)
+                    _LOGGER.error("Invalid device info: %s", redact_device_info(data))
                     raise
 
             # Replace the inventory only after every detail request has completed.
@@ -349,7 +355,12 @@ class Hub:
         path = f"devices/{device_id}/{command}"
         if arg:
             path += f"/{arg}"
-        _LOGGER.debug("Sending command %s(%s) to %s", command, arg, device_id)
+        _LOGGER.debug(
+            "Sending command %s(%s) to %s",
+            command,
+            redact_command_arg(command, arg),
+            device_id,
+        )
         return cast(dict[str, Any], await self._api_request(path))
 
     async def set_event_url(self, event_url: str | None) -> None:
@@ -459,17 +470,17 @@ class Hub:
         """
         content = event.get("content", event)
         if not isinstance(content, dict):
-            _LOGGER.warning("Received invalid event: %s", event)
+            _LOGGER.warning("Received invalid event: %s", redact_event(event))
             return
 
-        _LOGGER.debug("Received event: %s", content)
+        _LOGGER.debug("Received event: %s", redact_event(content))
 
         try:
             device_id = content["deviceId"]
             event_name = content["name"]
             event_value = content["value"]
         except KeyError:
-            _LOGGER.warning("Received invalid event: %s", event)
+            _LOGGER.warning("Received invalid event: %s", redact_event(event))
             return
 
         if device_id is not None:
@@ -543,7 +554,7 @@ class Hub:
         _LOGGER.debug(
             "Setting %s to %s (%s) for device %s from api %s at hub %s",
             attr_name,
-            value,
+            redact_attr_value(attr_name, value),
             value_unit,
             device_id,
             self.app_id,
@@ -581,7 +592,7 @@ class Hub:
                 else:
                     self._devices[device_id] = Device(data)
             except Exception as e:
-                _LOGGER.error("Invalid device info: %s", data)
+                _LOGGER.error("Invalid device info: %s", redact_device_info(data))
                 raise e
             _LOGGER.debug("Loaded device %s", device_id)
 
