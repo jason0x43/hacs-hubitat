@@ -23,6 +23,9 @@ from custom_components.hubitat.sensor import (
     HubitatRainRateSensor,
     HubitatSensor,
     HubitatTemperatureSensor,
+    HubitatThreeAxisXSensor,
+    HubitatThreeAxisYSensor,
+    HubitatThreeAxisZSensor,
     HubitatUpdateSensor,
     HubitatVoltageSensor,
     HubitatWindDirectionSensor,
@@ -30,6 +33,7 @@ from custom_components.hubitat.sensor import (
     add_hub_entities,
     async_setup_entry,
     is_update_sensor,
+    parse_three_axis,
 )
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
@@ -1055,3 +1059,140 @@ async def test_sensor_setup_adds_unknown_attributes() -> None:
     assert level_sensor.state_class == SensorStateClass.MEASUREMENT
     assert level_sensor.native_unit_of_measurement == PERCENTAGE
     hub.add_entities.assert_called_once_with(unknown_entities)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("[x:-980,y:25,z:-25]", (-980, 25, -25)),
+        ("[x: -980, y: 25, z: -25]", (-980, 25, -25)),
+        ('{"x": -980, "y": 25, "z": -25}', (-980, 25, -25)),
+        ('{"x":"1.5","y":"-0.25","z":"0"}', (1.5, -0.25, 0)),
+        ("[X:1,Y:2,Z:3]", (1, 2, 3)),
+        ("[z:3,x:1,y:2]", (1, 2, 3)),
+        ("[x:1,y:2]", (1, 2, None)),
+        ("", (None, None, None)),
+        ("n/a", (None, None, None)),
+        ("[x:abc,y:,z:nan]", (None, None, None)),
+        (None, (None, None, None)),
+        (42, (None, None, None)),
+    ],
+)
+def test_parse_three_axis(
+    value: object, expected: tuple[float | None, float | None, float | None]
+) -> None:
+    assert (
+        parse_three_axis(value, "x"),
+        parse_three_axis(value, "y"),
+        parse_three_axis(value, "z"),
+    ) == expected
+
+
+def _three_axis_device(value: str) -> Mock:
+    return Mock(
+        id="test-id",
+        name="Garage Door",
+        label="Garage Door",
+        attributes={
+            DeviceAttribute.THREE_AXIS: Attribute(
+                {
+                    "name": DeviceAttribute.THREE_AXIS,
+                    "currentValue": value,
+                    "dataType": "VECTOR3",
+                    "unit": None,
+                }
+            )
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("sensor_type", "axis", "expected"),
+    [
+        (HubitatThreeAxisXSensor, "x", -980),
+        (HubitatThreeAxisYSensor, "y", 25),
+        (HubitatThreeAxisZSensor, "z", -25),
+    ],
+)
+def test_three_axis_sensors(
+    sensor_type: type[HubitatSensor], axis: str, expected: int
+) -> None:
+    """Each axis of a threeAxis value is a numeric sensor (#174)."""
+    device = _three_axis_device("[x:-980,y:25,z:-25]")
+    sensor = sensor_type(hub=Mock(token="token"), device=device)  # type: ignore[call-arg]
+
+    assert sensor.native_value == expected
+    assert sensor.name == f"Three Axis {axis.upper()}"
+    assert sensor.state_class == SensorStateClass.MEASUREMENT
+    assert sensor.device_class is None
+    assert sensor.native_unit_of_measurement is None
+    assert sensor.entity_registry_enabled_default is False
+    assert sensor.unique_id is not None
+    assert sensor.unique_id.endswith(f"::sensor::threeAxis_{axis}")
+    assert sensor.device_attrs == (DeviceAttribute.THREE_AXIS,)
+
+
+def test_three_axis_sensor_updates_and_handles_bad_values() -> None:
+    device = _three_axis_device("[x:-980,y:25,z:-25]")
+    sensor = HubitatThreeAxisXSensor(hub=Mock(token="token"), device=device)
+
+    device.attributes[DeviceAttribute.THREE_AXIS].update_value("[x:12,y:0,z:0]")
+    sensor.load_state()
+    assert sensor.native_value == 12
+
+    device.attributes[DeviceAttribute.THREE_AXIS].update_value("garbage")
+    sensor.load_state()
+    assert sensor.native_value is None
+
+
+@pytest.mark.asyncio
+async def test_sensor_setup_keeps_raw_three_axis_sensor() -> None:
+    """The raw threeAxis sensor stays alongside the per-axis sensors."""
+    device = _three_axis_device("[x:-980,y:25,z:-25]")
+    axis_entities = [
+        Mock(device_id="test-id", device_attrs=(DeviceAttribute.THREE_AXIS,))
+        for _ in range(3)
+    ]
+    hub = Mock(
+        token="token",
+        devices={"test-id": device},
+        entities=axis_entities,
+        hsm_supported=False,
+        mode_supported=False,
+        add_entities=Mock(),
+    )
+    add_entities = Mock()
+    axis_matches: list[bool] = []
+
+    def run_matchers(
+        _hass: Mock,
+        _entry: Mock,
+        _add_entities: Mock,
+        _platform: str,
+        sensor_type: type[HubitatSensor],
+        matcher: Mock,
+    ) -> list[HubitatSensor]:
+        if sensor_type in (
+            HubitatThreeAxisXSensor,
+            HubitatThreeAxisYSensor,
+            HubitatThreeAxisZSensor,
+        ):
+            axis_matches.append(matcher(device))
+        return []
+
+    with (
+        patch("custom_components.hubitat.sensor.get_hub", return_value=hub),
+        patch(
+            "custom_components.hubitat.sensor.create_and_add_entities",
+            side_effect=run_matchers,
+        ),
+    ):
+        await async_setup_entry(Mock(), Mock(entry_id="entry"), add_entities)
+
+    assert axis_matches == [True, True, True]
+    unknown_entities = add_entities.call_args.args[0]
+    assert [e.device_attrs for e in unknown_entities] == [(DeviceAttribute.THREE_AXIS,)]
+    raw = unknown_entities[0]
+    assert raw.unique_id.endswith("::sensor::threeAxis")
+    assert raw.native_value == "[x:-980,y:25,z:-25]"
+    assert raw.entity_registry_enabled_default is False
