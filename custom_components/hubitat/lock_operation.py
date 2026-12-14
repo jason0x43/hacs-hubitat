@@ -105,7 +105,7 @@ class LockOperationTracker:
 
         code_name = code_name or data_name or description_name
 
-        if code_name or by_keypad:
+        if code_name or code_slot is not None or by_keypad:
             method = LockMethod.KEYPAD
         elif description and _AUTO_LOCK_RE.search(description):
             method = LockMethod.AUTO

@@ -190,3 +190,16 @@ def test_unusable_code_data_is_ignored(data: str) -> None:
 )
 def test_non_operation_events(event: Event) -> None:
     assert LockOperationTracker().handle_event(event) is None
+
+
+def test_code_slot_without_name_is_keypad() -> None:
+    tracker = LockOperationTracker()
+    operation = tracker.handle_event(
+        lock_event("unlocked", type="physical", data='{"6":{"code":"1234"}}')
+    )
+
+    assert operation is not None
+    assert operation.method == LockMethod.KEYPAD
+    assert operation.code_slot == 6
+    assert operation.code_name is None
+    assert operation.changed_by == "keypad"
