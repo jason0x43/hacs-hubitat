@@ -94,9 +94,13 @@ class LockOperationTracker:
         hubitat_type = event.type
         code_slot, data_name = _parse_code_data(event.data)
 
+        # Look only at the operation wording, so a device label such as "Auto
+        # Lock" isn't mistaken for it.
+        operation_text = _strip_device_name(description, event.device_name)
+
         description_name = None
         by_keypad = False
-        if description and (match := _BY_NAME_RE.search(description)):
+        if operation_text and (match := _BY_NAME_RE.search(operation_text)):
             name = match.group(1).strip()
             if name.lower() == "keypad":
                 by_keypad = True
@@ -107,7 +111,7 @@ class LockOperationTracker:
 
         if code_name or code_slot is not None or by_keypad:
             method = LockMethod.KEYPAD
-        elif description and _AUTO_LOCK_RE.search(description):
+        elif operation_text and _AUTO_LOCK_RE.search(operation_text):
             method = LockMethod.AUTO
         elif hubitat_type == "digital":
             method = LockMethod.REMOTE
@@ -132,6 +136,14 @@ class LockOperationTracker:
         if code_name and self._clock() - self._code_name_time <= CODE_NAME_WINDOW:
             return code_name
         return None
+
+
+def _strip_device_name(description: str | None, device_name: str | None) -> str | None:
+    """Return a description without the device name that drivers start it with."""
+    if description and device_name:
+        if description.lower().startswith(device_name.lower()):
+            return description[len(device_name) :]
+    return description
 
 
 def _clean_name(value: object) -> str | None:

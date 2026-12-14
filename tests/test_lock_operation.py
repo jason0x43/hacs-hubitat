@@ -203,3 +203,33 @@ def test_code_slot_without_name_is_keypad() -> None:
     assert operation.code_slot == 6
     assert operation.code_name is None
     assert operation.changed_by == "keypad"
+
+
+@pytest.mark.parametrize(
+    ("description", "hubitat_type", "method", "code_name"),
+    [
+        ("Auto Lock was manually unlocked [physical]", "physical", "manual", None),
+        ("Auto Lock was locked via command [digital]", "digital", "remote", None),
+        ("Auto Lock was auto locked [physical]", "physical", "auto", None),
+        ("Locked By Pat was manually locked [physical]", "physical", "manual", None),
+        ("Locked By Pat was unlocked by Quinn", "physical", "keypad", "Quinn"),
+    ],
+)
+def test_device_label_is_not_operation_wording(
+    description: str, hubitat_type: str, method: str, code_name: str | None
+) -> None:
+    label = description.split(" was ")[0]
+    tracker = LockOperationTracker()
+    operation = tracker.handle_event(
+        lock_event(
+            "locked" if " locked" in description else "unlocked",
+            displayName=label,
+            descriptionText=description,
+            type=hubitat_type,
+        )
+    )
+
+    assert operation is not None
+    assert operation.method == method
+    assert operation.code_name == code_name
+    assert operation.description == description
