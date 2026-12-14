@@ -8,6 +8,8 @@ from custom_components.hubitat.hubitatmaker.redact import (
     redact_command_arg,
     redact_device_info,
     redact_event,
+    redact_path,
+    redact_url,
 )
 
 CODES = '{"1":{"name":"Quinn","code":"1234"},"2":{"name":"Sam","code":"5678"}}'
@@ -89,3 +91,24 @@ def test_redact_command_arg(
     command: str, arg: str | int | None, expected: object
 ) -> None:
     assert redact_command_arg(command, arg) == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("devices/5/setCode/3,1234,Quinn", f"devices/5/setCode/3,{REDACTED},Quinn"),
+        ("devices/5/setCode/3%2C1234", f"devices/5/setCode/3,{REDACTED}"),
+        ("devices/5/lock", "devices/5/lock"),
+        ("devices/5/setCode", "devices/5/setCode"),
+    ],
+)
+def test_redact_path(path: str, expected: str) -> None:
+    assert redact_path(path) == expected
+
+
+def test_redact_url_drops_token_and_code() -> None:
+    url = "http://hub/apps/api/7/devices/5/setCode/3,1234,Quinn?access_token=secret"
+    redacted = redact_url(url)
+    assert "secret" not in redacted
+    assert "1234" not in redacted
+    assert redacted == f"http://hub/apps/api/7/devices/5/setCode/3,{REDACTED},Quinn"

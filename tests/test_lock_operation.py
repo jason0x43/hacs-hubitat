@@ -233,3 +233,87 @@ def test_device_label_is_not_operation_wording(
     assert operation.method == method
     assert operation.code_name == code_name
     assert operation.description == description
+
+
+def test_digital_operation_is_never_keypad() -> None:
+    clock = Clock()
+    tracker = LockOperationTracker(clock=clock)
+
+    _ = tracker.handle_event(code_name_event("Quinn"))
+    operation = tracker.handle_event(
+        lock_event(
+            "unlocked",
+            descriptionText="Front Door was unlocked by Rule Machine [digital]",
+            type="digital",
+        )
+    )
+
+    assert operation is not None
+    assert operation.method == LockMethod.REMOTE
+    assert operation.code_name is None
+
+
+def test_code_name_without_lock_event_is_not_credited_to_a_lock() -> None:
+    # A code entered while the lock is already unlocked gives a lastCodeName
+    # event but no lock event. The next lock must not use it.
+    clock = Clock()
+    tracker = LockOperationTracker(clock=clock)
+
+    _ = tracker.handle_event(code_name_event("Quinn"))
+    clock.now += 0.5
+    operation = tracker.handle_event(
+        lock_event(
+            "locked",
+            descriptionText="Front Door was manually locked [physical]",
+            type="physical",
+        )
+    )
+
+    assert operation is not None
+    assert operation.method == LockMethod.MANUAL
+    assert operation.code_name is None
+
+
+def test_late_code_name_is_not_credited_to_next_operation() -> None:
+    clock = Clock()
+    tracker = LockOperationTracker(clock=clock)
+
+    first = tracker.handle_event(
+        lock_event(
+            "unlocked",
+            descriptionText="Front Door was unlocked by Quinn",
+            type="physical",
+            data='{"6":{"name":"Quinn","code":"1234"}}',
+        )
+    )
+    clock.now += 0.05
+    _ = tracker.handle_event(code_name_event("Quinn"))
+    clock.now += 0.5
+    second = tracker.handle_event(lock_event("unlocked", type="physical"))
+
+    assert first is not None and first.code_name == "Quinn"
+    assert second is not None
+    assert second.code_name is None
+    assert second.method == LockMethod.MANUAL
+
+
+def test_automatically_locked_is_auto() -> None:
+    operation = LockOperationTracker().handle_event(
+        lock_event(
+            "locked",
+            displayName="Front Door",
+            descriptionText="Front Door was automatically locked [physical]",
+            type="physical",
+        )
+    )
+    assert operation is not None
+    assert operation.method == LockMethod.AUTO
+
+
+def test_data_without_a_slot_is_ignored() -> None:
+    operation = LockOperationTracker().handle_event(
+        lock_event("unlocked", type="digital", data='{"source":{"name":"app"}}')
+    )
+    assert operation is not None
+    assert operation.method == LockMethod.REMOTE
+    assert operation.code_name is None

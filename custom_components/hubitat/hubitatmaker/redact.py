@@ -2,6 +2,7 @@
 
 import json
 from typing import Any, cast
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from .const import DeviceAttribute, DeviceCommand
 
@@ -80,6 +81,32 @@ def redact_command_arg(command: str, arg: str | int | None) -> str | int | None:
             parts[1] = REDACTED
         return ",".join(parts)
     return arg
+
+
+def redact_path(path: str) -> str:
+    """Return a Maker API request path that is safe to log.
+
+    A setCode request path, such as "devices/5/setCode/3,1234,Quinn", has the
+    code hidden.
+    """
+    segments = path.split("/")
+    for i, segment in enumerate(segments[:-1]):
+        if segment == DeviceCommand.SET_CODE:
+            arg = redact_command_arg(DeviceCommand.SET_CODE, unquote(segments[i + 1]))
+            segments[i + 1] = str(arg)
+    return "/".join(segments)
+
+
+def redact_url(url: str) -> str:
+    """Return a Maker API request URL that is safe to log.
+
+    The query string, which holds the access token, is dropped, and a setCode
+    argument in the path is hidden.
+    """
+    parts = urlsplit(url)
+    return urlunsplit(
+        (parts.scheme, parts.netloc, redact_path(parts.path), "", parts.fragment)
+    )
 
 
 def _redact_attr_data(attr: Any) -> Any:

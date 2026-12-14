@@ -65,6 +65,10 @@ class HubitatButtonEventEntity(EventEntity, HubitatEntity):
         if event.value != self._button_id:
             return
 
+        # Hubitat events can arrive before Home Assistant has added the entity
+        if getattr(self, "hass", None) is None:
+            return
+
         event_type = ATTR_EVENTS[attribute]
         self._trigger_event(event_type)
         self.async_write_ha_state()
@@ -103,7 +107,7 @@ class HubitatLockEventEntity(EventEntity, HubitatEntity):
         # Track events even while disabled, so a code name isn't paired with a
         # later operation.
         operation = self._operations.handle_event(event)
-        if operation is None or not self.enabled:
+        if operation is None or not self.enabled or getattr(self, "hass", None) is None:
             return
 
         self._trigger_event(

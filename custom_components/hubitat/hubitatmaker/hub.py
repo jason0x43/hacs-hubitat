@@ -32,6 +32,7 @@ from .redact import (
     redact_command_arg,
     redact_device_info,
     redact_event,
+    redact_path,
 )
 from .server import Server, create_server
 from .types import Device, Event, HubVariable, Mode
@@ -635,7 +636,7 @@ class Hub:
                                     "%s request to %s failed with code %d: %s."
                                     + " Retrying...",
                                     method,
-                                    path,
+                                    redact_path(path),
                                     resp.status,
                                     resp.reason,
                                 )
@@ -677,7 +678,7 @@ class Hub:
                     _LOGGER.debug(
                         "%s request to %s failed with %s. Retrying...",
                         method,
-                        path,
+                        redact_path(path),
                         str(e),
                     )
                     await asyncio.sleep(attempt * REQUEST_RETRY_DELAY_INTERVAL)

@@ -14,9 +14,9 @@ from .hubitatmaker import DeviceAttribute, DeviceState, Event
 # to an earlier operation.
 CODE_NAME_WINDOW = 2.0
 
-# Matches phrases such as "auto locked", "auto-lock", "autolocked", and "auto
-# relocked" in a driver's description text.
-_AUTO_LOCK_RE = re.compile(r"\bauto[\s-]?(re)?lock", re.IGNORECASE)
+# Matches phrases such as "auto locked", "auto-lock", "autolocked", "auto
+# relocked", and "automatically locked" in a driver's description text.
+_AUTO_LOCK_RE = re.compile(r"\bauto(matically)?[\s-]?(re)?lock", re.IGNORECASE)
 
 # Matches "was unlocked by Quinn" or "was locked by Quinn [physical]" in a
 # driver's description text.
@@ -69,18 +69,18 @@ class LockOperationTracker:
         self._clock: Callable[[], float] = clock
         self._code_name: str | None = None
         self._code_name_time: float = 0.0
+        self._code_name_type: LockOperationType | None = None
+        self._last_code_name: str | None = None
+        self._last_code_name_time: float = 0.0
 
     def handle_event(self, event: Event) -> LockOperation | None:
         """Return the operation for a lock event, or None for other events."""
         if event.attribute == DeviceAttribute.LAST_CODE_NAME:
-            self._code_name = _clean_name(event.value)
-            self._code_name_time = self._clock()
+            self._handle_code_name(event)
             return None
 
         if event.attribute != DeviceAttribute.LOCK:
             return None
-
-        code_name = self._take_code_name()
 
         op_type: LockOperationType
         if event.value == DeviceState.LOCKED:
@@ -93,6 +93,11 @@ class LockOperationTracker:
         description = event.description
         hubitat_type = event.type
         code_slot, data_name = _parse_code_data(event.data)
+        # A code is entered at the lock, so a digital (command) operation is
+        # never a keypad operation, whatever a pending code name or the
+        # description says.
+        from_keypad = hubitat_type != "digital"
+        paired_name = self._take_code_name(op_type)
 
         # Look only at the operation wording, so a device label such as "Auto
         # Lock" isn't mistaken for it.
@@ -100,14 +105,23 @@ class LockOperationTracker:
 
         description_name = None
         by_keypad = False
-        if operation_text and (match := _BY_NAME_RE.search(operation_text)):
+        if (
+            from_keypad
+            and operation_text
+            and (match := _BY_NAME_RE.search(operation_text))
+        ):
             name = match.group(1).strip()
             if name.lower() == "keypad":
                 by_keypad = True
             elif name.lower() not in _NOT_CODE_NAMES:
                 description_name = name
 
-        code_name = code_name or data_name or description_name
+        if not from_keypad:
+            paired_name = None
+        code_name = data_name or paired_name or description_name
+        if code_name:
+            self._last_code_name = code_name
+            self._last_code_name_time = self._clock()
 
         if code_name or code_slot is not None or by_keypad:
             method = LockMethod.KEYPAD
@@ -129,13 +143,44 @@ class LockOperationTracker:
             description=description,
         )
 
-    def _take_code_name(self) -> str | None:
-        """Return the code name sent just before a lock event, and forget it."""
+    def _handle_code_name(self, event: Event) -> None:
+        """Remember a code name until the lock event it belongs to arrives."""
+        code_name = _clean_name(event.value)
+        now = self._clock()
+
+        # Events can arrive out of order. If the lock event already named this
+        # code, this event belongs to it rather than to the next operation.
+        if (
+            code_name is not None
+            and code_name == self._last_code_name
+            and now - self._last_code_name_time <= CODE_NAME_WINDOW
+        ):
+            self._code_name = None
+            return
+
+        self._code_name = code_name
+        self._code_name_time = now
+        self._code_name_type = _operation_type_from_text(
+            _strip_device_name(event.description, event.device_name)
+        )
+
+    def _take_code_name(self, op_type: LockOperationType) -> str | None:
+        """Return the code name sent just before a lock event, and forget it.
+
+        A code name is only used for a recent operation of the kind its
+        description reports, so a code entered while the lock was already
+        unlocked (when Hubitat sends no lock event) isn't credited to the next
+        operation.
+        """
         code_name = self._code_name
+        code_name_type = self._code_name_type
         self._code_name = None
-        if code_name and self._clock() - self._code_name_time <= CODE_NAME_WINDOW:
-            return code_name
-        return None
+        self._code_name_type = None
+        if not code_name or self._clock() - self._code_name_time > CODE_NAME_WINDOW:
+            return None
+        if code_name_type is not None and code_name_type != op_type:
+            return None
+        return code_name
 
 
 def _strip_device_name(description: str | None, device_name: str | None) -> str | None:
@@ -144,6 +189,18 @@ def _strip_device_name(description: str | None, device_name: str | None) -> str 
         if description.lower().startswith(device_name.lower()):
             return description[len(device_name) :]
     return description
+
+
+def _operation_type_from_text(text: str | None) -> LockOperationType | None:
+    """Return the operation a description reports, such as "was unlocked by"."""
+    if not text:
+        return None
+    lowered = text.lower()
+    if "unlocked" in lowered:
+        return "unlocked"
+    if "locked" in lowered:
+        return "locked"
+    return None
 
 
 def _clean_name(value: object) -> str | None:
@@ -173,7 +230,8 @@ def _parse_code_data(data: str | None) -> tuple[int | None, str | None]:
     try:
         slot = int(slot_key)
     except ValueError:
-        slot = None
+        # Not a code slot, so this isn't code data
+        return None, None
 
     name = None
     if isinstance(info, dict):

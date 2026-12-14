@@ -95,6 +95,7 @@ def test_button_event_entity_handles_matching_events():
     )
     entity = HubitatButtonEventEntity(button_id="1", hub=hub, device=device)
     entity._attr_entity_registry_enabled_default = True
+    entity.hass = Mock()
 
     with (
         patch.object(entity, "_trigger_event") as trigger_event,
@@ -165,6 +166,7 @@ def test_lock_event_entity_fires_for_each_operation():
         id="test-id", name="Front Door", label="Front Door", attributes={}
     )
     entity = HubitatLockEventEntity(hub=hub, device=device)
+    entity.hass = Mock()
     assert entity.name == "Lock Operation"
 
     with (
@@ -212,3 +214,35 @@ def test_lock_event_entity_fires_for_each_operation():
         entity.handle_event(manual_unlock)
         assert trigger_event.call_args.args[1]["method"] == "manual"
         assert trigger_event.call_args.args[1]["code_name"] is None
+
+
+def test_event_entities_ignore_events_before_being_added():
+    hub = Mock()
+    hub.configure_mock(token="test-token")
+    device = Mock()
+    device.configure_mock(
+        id="test-id", name="Front Door", label="Front Door", attributes={}
+    )
+    lock_entity = HubitatLockEventEntity(hub=hub, device=device)
+    button_entity = HubitatButtonEventEntity(button_id="1", hub=hub, device=device)
+
+    with (
+        patch.object(lock_entity, "async_write_ha_state") as lock_write,
+        patch.object(button_entity, "async_write_ha_state") as button_write,
+    ):
+        lock_entity.handle_event(
+            Event(
+                {
+                    "deviceId": "test-id",
+                    "name": "lock",
+                    "value": "locked",
+                    "type": "digital",
+                }
+            )
+        )
+        button_entity.handle_event(
+            Event({"deviceId": "test-id", "name": "pushed", "value": "1"})
+        )
+
+    lock_write.assert_not_called()
+    button_write.assert_not_called()
