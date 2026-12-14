@@ -13,6 +13,7 @@ from custom_components.hubitat.const import (
     H_CONF_EVENT_URL,
     H_CONF_HUBITAT_EVENT,
     H_CONF_SERVER_URL,
+    H_CONF_SYNC_AREAS,
     H_CONF_SYNC_DEVICES,
     H_CONF_USE_EVENT_SERVER,
     H_CONF_WEBHOOK_ID,
@@ -492,6 +493,84 @@ async def test_offline_hub_can_connect_later_without_duplicate_platform_setup(
             _assert_connection_state(hub, True)
             assert set(hub.get_unsetup_platforms()) == set()
             assert get_state_entity_id(hass, "switch", "Loft Fan")
+    finally:
+        await _unload_entry(hass, entry)
+
+
+async def test_hub_entities_update_after_a_failed_connect_attempt(
+    hass, fake_hubitat: FakeHubitat
+) -> None:
+    """Hub entities set up by a failed connect attempt still get hub updates."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Hubitat",
+        data=fake_hubitat.config_entry_data,
+        options={**fake_hubitat.config_entry_options, H_CONF_SYNC_AREAS: True},
+        unique_id=fake_hubitat.hub_id,
+        version=2,
+    )
+    entry.add_to_hass(hass)
+
+    attempts = 0
+
+    def fail_first_attempt(*_args: object) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            # HSM changes while the integration is waiting to retry, and no
+            # event reports it
+            fake_hubitat.hsm["hsm"] = "armedNight"
+            raise RuntimeError("room sync failed")
+
+    try:
+        with (
+            patch(
+                "custom_components.hubitat.RETRY_CONNECT_INTERVAL",
+                timedelta(milliseconds=10),
+            ),
+            # Fail the first attempt after its platforms are set up
+            patch(
+                "custom_components.hubitat.hub._update_device_rooms",
+                side_effect=fail_first_attempt,
+            ) as update_rooms,
+        ):
+            await hass.config_entries.async_setup(entry.entry_id)
+            hub = get_hub(hass, entry.entry_id)
+            await _wait_for(lambda: hub.is_connected)
+            await hass.async_block_till_done()
+            assert update_rooms.call_count == 2
+
+        ereg = entity_registry.async_get(hass)
+        hub_unique_id = f"{hub.id}::{hub.device.id}"
+        mode_entity_id = ereg.async_get_entity_id(
+            "select", DOMAIN, f"{hub_unique_id}::sensor::mode"
+        )
+        hsm_entity_id = ereg.async_get_entity_id(
+            "alarm_control_panel", DOMAIN, f"{hub_unique_id}::alarm_control_panel::hsm"
+        )
+        assert mode_entity_id is not None
+        assert hsm_entity_id is not None
+        assert hass.states.get(hsm_entity_id).name == "Hubitat Elevation HSM"
+        assert hass.states.get(mode_entity_id).state == "Day"
+        assert hass.states.get(hsm_entity_id).state == "armed_night"
+
+        for name, value in (("mode", "Evening"), ("hsmStatus", "armedAway")):
+            hub._hub.process_event(
+                {
+                    "name": name,
+                    "value": value,
+                    "displayName": "Home",
+                    "deviceId": None,
+                    "descriptionText": None,
+                    "unit": None,
+                    "type": None,
+                    "data": None,
+                }
+            )
+        await hass.async_block_till_done()
+
+        assert hass.states.get(mode_entity_id).state == "Evening"
+        assert hass.states.get(hsm_entity_id).state == "armed_away"
     finally:
         await _unload_entry(hass, entry)
 

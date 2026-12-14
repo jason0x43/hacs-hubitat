@@ -20,7 +20,7 @@ The integration creates Home Assistant entities from the devices exposed by a Hu
 
 Supported Home Assistant platforms include:
 
-- **Alarm control panel**: security keypads, including arm/disarm, optional night arming, alarm triggering, code management, and entry/exit delays
+- **Alarm control panel**: Hubitat Safety Monitor (HSM), and security keypads, including arm/disarm, optional night arming, alarm triggering, code management, and entry/exit delays
 - **Binary sensor**: acceleration, carbon monoxide, contact, connectivity, heat, moisture, motion, natural gas, network status, presence, shock, smoke, sound, tamper, and valve status
 - **Climate**: thermostats with heating, cooling, setpoints, fan modes, and supported preset modes
 - **Cover**: door controllers, garage doors, window blinds, window shades, and window controls
@@ -218,6 +218,22 @@ A thermostat offers the HVAC modes and fan modes its driver lists in the `suppor
 Fan modes are offered as the driver reports them, including `circulate`. Without a `setThermostatFanMode` command, only `on`, `auto`, and `circulate` are offered, and a driver that reports an empty list of fan modes gets no fan mode control. If a driver doesn’t report its modes, or the value can’t be read, the thermostat offers Auto, Heat, Heat/Cool, Cool, and Off, and fan modes On and Auto. A thermostat whose current mode isn’t one it offers shows an unknown mode. Changes to the supported modes are picked up on the next event from the device.
 
 When a driver has `setThermostatMode` and `setThermostatFanMode` commands, the integration uses them to change modes. Otherwise it uses the per-mode commands (`heat`, `cool`, `auto`, `off`, `fanOn`, `fanAuto`, `fanCirculate`). Turning a thermostat off with `climate.turn_off` always sends `off`.
+
+### Hubitat Safety Monitor
+
+When Maker API allows control of HSM, the hub device gets an alarm control panel for HSM. It can arm HSM for Away, Home or Night, and disarm it. No code is needed. HSM statuses map to Home Assistant alarm states as follows:
+
+| HSM status | Alarm state |
+| --- | --- |
+| `armedAway`, `armedHome`, `armedNight` | Armed away, armed home, armed night |
+| `armingAway`, `armingHome`, `armingNight` (during the exit delay) | Arming |
+| `disarmed`, `allDisarmed` | Disarmed |
+
+HSM doesn't arm a mode whose intrusion monitoring isn't set up on the hub; it ignores the request. Maker API doesn't report which modes are set up, so the panel offers all three by default. To hide the ones you don't use, open **Settings** › **Devices & Services** › **Hubitat**, tap ⚙️ for the hub instance, and change **HSM arm modes**.
+
+An intrusion alert (`intrusion`, `intrusion-home` or `intrusion-night`) shows as Triggered until HSM cancels the alert or its status changes. The panel's `hsm_status` attribute holds the raw HSM status, so automations can tell `disarmed` from `allDisarmed`. Its `hsm_alert` attribute holds the active HSM alert, including smoke, water and rule alerts, which have no alarm state of their own. Use the `hubitat.set_hsm` service for commands the panel doesn't offer, such as `disarmAll`.
+
+The panel only updates when the Maker API app posts location events (see [HSM status or modes not updating](#hsm-status-or-modes-not-updating)).
 
 ### Adding new devices
 

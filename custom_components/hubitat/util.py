@@ -8,7 +8,9 @@ from homeassistant.helpers.device_registry import DeviceEntry
 from .const import (
     DOMAIN,
     H_CONF_DEVICE_TYPE_OVERRIDES,
+    H_CONF_HSM_ARM_MODES,
     H_CONF_LEGACY_LIGHT_NAME_HEURISTIC,
+    HsmArmMode,
 )
 from .error import DeviceError
 from .hubitatmaker.types import Device
@@ -34,6 +36,18 @@ def get_device_overrides(config_entry: ConfigEntry) -> dict[str, str]:
         dict[str, str],
         config_entry.options.get(H_CONF_DEVICE_TYPE_OVERRIDES, {}),
     )
+
+
+def get_hsm_arm_modes(config_entry: ConfigEntry) -> list[HsmArmMode]:
+    """Return the HSM arming modes the alarm panel should offer.
+
+    Every mode is offered unless the user has chosen otherwise, since Maker API
+    doesn't say which modes are set up in HSM.
+    """
+    modes = cast(list[str] | None, config_entry.options.get(H_CONF_HSM_ARM_MODES))
+    if modes is None:
+        return list(HsmArmMode)
+    return [mode for mode in HsmArmMode if mode in modes]
 
 
 def uses_legacy_light_name_heuristic(config_entry: ConfigEntry) -> bool:

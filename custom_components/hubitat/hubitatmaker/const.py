@@ -122,6 +122,7 @@ class DeviceAttribute(StrEnum):
     HEAT_ALARM = "heatAlarm"
     HELD = "held"
     HOME_HEALTH = "HomeHealth"
+    HSM_ALERT = "hsm_alert"
     HSM_STATUS = "hsm_status"
     HUB_MODEL = "hubModel"
     HUBITAT_LAST_UPDATE = "hubitat_last_update"
@@ -282,6 +283,17 @@ class HsmCommand(StrEnum):
     DISARM = "disarm"
     DISARM_ALL = "disarmAll"
     DISARM_RULES = "disarmRules"
+
+
+class HsmAlert(StrEnum):
+    ARMING = "arming"
+    CANCEL = "cancel"
+    INTRUSION = "intrusion"
+    INTRUSION_HOME = "intrusion-home"
+    INTRUSION_NIGHT = "intrusion-night"
+    RULE = "rule"
+    SMOKE = "smoke"
+    WATER = "water"
 
 
 class HsmStatus(StrEnum):

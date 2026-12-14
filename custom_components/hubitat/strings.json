@@ -94,14 +94,16 @@
 					"event_url": "Event URL (optional)",
 					"temperature_unit": "Temperature units (optional)",
 					"sync_devices": "Synchronize devices",
-					"sync_areas": "Synchronize rooms"
+					"sync_areas": "Synchronize rooms",
+					"hsm_arm_modes": "HSM arm modes"
 				},
 				"data_description": {
 					"temperature_unit": "This should match the temperature scale in your hub's settings.",
 					"sync_devices": "Automatically remove devices that are no longer shared by Maker API after a successful device load.",
 					"sync_areas": "Assign Home Assistant device areas to rooms reported by Maker API.",
 					"event_url": "The base URL the hub should use to reach Home Assistant (e.g., http://192.168.1.10:8123), if the automatically detected one doesn't work. Don't include a path. Leave empty to detect automatically.",
-					"host": "The IP address or hostname of your hub, or a Hubitat cloud Maker API URL (https://cloud.hubitat.com/api/[hub UID]/apps/[app ID])."
+					"host": "The IP address or hostname of your hub, or a Hubitat cloud Maker API URL (https://cloud.hubitat.com/api/[hub UID]/apps/[app ID]).",
+					"hsm_arm_modes": "The arming modes the Hubitat Safety Monitor panel offers. Turn off any mode that isn't set up in HSM on your hub, since HSM ignores requests to arm it."
 				},
 				"description": "Configure options for Hubitat. Note that changing the Maker API app ID or access token will cause the integration to reload.",
 				"title": "Hubitat options",
@@ -142,6 +144,13 @@
 			"options": {
 				"F": "Fahrenheit",
 				"C": "Celsius"
+			}
+		},
+		"hsm_arm_modes": {
+			"options": {
+				"away": "Away",
+				"home": "Home",
+				"night": "Night"
 			}
 		}
 	}

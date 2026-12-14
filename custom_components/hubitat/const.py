@@ -13,6 +13,8 @@ DOMAIN = "hubitat"
 class HassStateAttribute(StrEnum):
     ALARM = "alarm"
     CODES = "codes"
+    HSM_ALERT = "hsm_alert"
+    HSM_STATUS = "hsm_status"
     CODE_LENGTH = "code_length"
     ENTRY_DELAY = "entry_delay"
     EXIT_DELAY = "exit_delay"
@@ -50,6 +52,7 @@ H_CONF_ACCESS_TOKEN = "access_token"
 H_CONF_APP_ID = "app_id"
 H_CONF_DEVICES = "devices"
 H_CONF_HOST = "host"
+H_CONF_HSM_ARM_MODES = "hsm_arm_modes"
 H_CONF_HUB = "hub"
 H_CONF_HUBITAT_EVENT = "hubitat_event"
 H_CONF_DEVICE_LIST = "device_list"
@@ -121,6 +124,14 @@ class ServiceName(StrEnum):
 
 class ConfigStep(StrEnum):
     USER = "user"
+
+
+class HsmArmMode(StrEnum):
+    """An HSM arming mode the alarm panel can offer."""
+
+    AWAY = "away"
+    HOME = "home"
+    NIGHT = "night"
 
 
 TEMP_F = "F"

@@ -1,3 +1,4 @@
+from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
@@ -92,3 +93,17 @@ def test_helpers_find_devices_and_hubs(has_child_devices: bool) -> None:
     ):
         assert get_hub(hass, "loaded") is hub
         assert get_hub(hass, "missing") is None
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({}, ["away", "home", "night"]),
+        ({"hsm_arm_modes": ["night", "away"]}, ["away", "night"]),
+        ({"hsm_arm_modes": []}, []),
+    ],
+)
+def test_get_hsm_arm_modes(options: dict[str, Any], expected: list[str]) -> None:
+    from custom_components.hubitat.util import get_hsm_arm_modes
+
+    assert get_hsm_arm_modes(Mock(options=options)) == expected
