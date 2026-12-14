@@ -318,6 +318,16 @@ This integration adds several service calls to Home Assistant.
     command: setLevel
     args: [50, 3]
   ```
+  Some commands, such as `setColor`, take a map argument. Pass it as a JSON
+  object in quotes; unquoted, YAML reads it as a mapping, which isn't sent as
+  JSON.
+  ```yaml
+  service: hubitat.send_command
+  data:
+    entity_id: light.some_light
+    command: setColor
+    args: '{"hue": 22, "saturation": 100, "level": 100}'
+  ```
 - Activate the siren or strobe on an alarm switch
   ```yaml
   service: hubitat.alarm_siren_on
