@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a problem with the Hubitat integration
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Before opening an issue, update to the [latest release](https://github.com/jason0x43/hacs-hubitat/releases/latest).**
+        Many problems are already fixed there.
+  - type: checkboxes
+    id: latest
+    attributes:
+      label: Latest release
+      options:
+        - label: I've updated to the latest release of the integration, and the problem still happens
+          required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: What is happening, and what did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: To reproduce
+      placeholder: |
+        1. Go to '...'
+        2. Click on '...'
+        3. See error
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or logs
+      description: If applicable, add screenshots or log output to help explain the problem.
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+    validations:
+      required: true
