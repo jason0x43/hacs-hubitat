@@ -732,8 +732,10 @@ def _override_section_key(schema: vol.Schema) -> vol.Marker | None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("has_overrides", [False, True])
+@pytest.mark.parametrize("legacy_lookup", [False, True])
 async def test_options_show_override_section_only_when_saved(
     has_overrides: bool,
+    legacy_lookup: bool,
 ) -> None:
     from custom_components.hubitat.config_flow import HubitatOptionsFlow
     from custom_components.hubitat.const import (
@@ -767,10 +769,19 @@ async def test_options_show_override_section_only_when_saved(
         (DOMAIN, "abc12345:6"): device_entry("Kitchen dimmer"),
         (DOMAIN, "abc12345:7"): device_entry("Plug", name_by_user="Porch lamp"),
     }
-    dreg = Mock()
-    dreg.async_get_device.side_effect = lambda identifiers: devices.get(
-        next(iter(identifiers))
-    )
+    if legacy_lookup:
+        # Home Assistant versions without async_get_device_by_identifier
+        dreg = Mock(spec=["async_get_device"])
+        dreg.async_get_device.side_effect = lambda identifiers: devices.get(
+            next(iter(identifiers))
+        )
+    else:
+        dreg = Mock(spec=["async_get_device_by_identifier"])
+        dreg.async_get_device_by_identifier.side_effect = (
+            lambda identifier, config_entry_id: (
+                devices.get(identifier) if config_entry_id == entry.entry_id else None
+            )
+        )
 
     with (
         patch(
