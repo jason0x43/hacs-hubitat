@@ -511,9 +511,14 @@ class HubitatOptionsFlow(OptionsFlow):
         options: list[SelectOptionDict] = []
 
         for device_id, platform in overrides.items():
-            device = dreg.async_get_device(
-                identifiers=get_device_identifiers(hub_id, device_id)
-            )
+            identifiers = get_device_identifiers(hub_id, device_id)
+            if hasattr(dreg, "async_get_device_by_identifier"):
+                device = dreg.async_get_device_by_identifier(
+                    next(iter(identifiers)), entry.entry_id
+                )
+            else:
+                # Home Assistant versions before the identifier-scoped lookup was added.
+                device = dreg.async_get_device(identifiers=identifiers)
             name = (device and (device.name_by_user or device.name)) or (
                 f"Device {device_id}"
             )
